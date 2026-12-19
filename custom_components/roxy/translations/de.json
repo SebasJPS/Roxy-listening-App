@@ -1,0 +1,115 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "description": "Wähle die Roxy Espresso. Fehlt sie in der Liste: Maschine einschalten und die Roxy-App auf dem Handy schließen (die Maschine nimmt nur eine Bluetooth-Verbindung an).",
+        "data": {
+          "address": "Gerät"
+        }
+      },
+      "bluetooth_confirm": {
+        "description": "Roxy Espresso ({address}) einrichten? Home Assistant hält danach die Bluetooth-Verbindung. Die Roxy-App kann sich nur verbinden, solange der Schalter „Für Roxy-App freigeben“ an ist."
+      }
+    },
+    "abort": {
+      "already_configured": "Diese Maschine ist bereits eingerichtet.",
+      "no_devices_found": "Keine Roxy gefunden. Maschine einschalten, Roxy-App schließen und prüfen, ob ein Bluetooth-Adapter oder ESPHome-Bluetooth-Proxy in Reichweite ist."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "pause_minutes": "Freigabedauer für die Roxy-App",
+          "min_shot_seconds": "Mindestdauer eines Bezugs",
+          "ready_delta": "Bereit-Schwelle unter Zieltemperatur"
+        },
+        "data_description": {
+          "pause_minutes": "So lange bleibt Home Assistant getrennt, nachdem der Freigabe-Schalter eingeschaltet wurde.",
+          "min_shot_seconds": "Kürzere Pumpenläufe (z. B. Spülen) zählen nicht als Bezug.",
+          "ready_delta": "Die Maschine gilt als bereit, wenn der Heizer höchstens so weit unter der Zieltemperatur liegt."
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "connected": {
+        "name": "Verbunden"
+      },
+      "brewing": {
+        "name": "Bezug läuft"
+      },
+      "ready": {
+        "name": "Bereit"
+      }
+    },
+    "event": {
+      "shot": {
+        "name": "Bezug",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "shot_finished": "Bezug beendet"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "pressure": {
+        "name": "Druck"
+      },
+      "flow": {
+        "name": "Fluss"
+      },
+      "weight": {
+        "name": "Gewicht"
+      },
+      "target_weight": {
+        "name": "Zielgewicht"
+      },
+      "shot_time": {
+        "name": "Bezugszeit"
+      },
+      "brew_temperature": {
+        "name": "Brühtemperatur"
+      },
+      "heater_temperature": {
+        "name": "Heizertemperatur"
+      },
+      "target_temperature": {
+        "name": "Zieltemperatur"
+      },
+      "last_shot": {
+        "name": "Letzter Bezug"
+      },
+      "last_shot_duration": {
+        "name": "Letzter Bezug Dauer"
+      },
+      "last_shot_weight": {
+        "name": "Letzter Bezug Gewicht"
+      },
+      "last_shot_max_pressure": {
+        "name": "Letzter Bezug max. Druck"
+      },
+      "last_shot_brew_temperature": {
+        "name": "Letzter Bezug Brühtemperatur"
+      },
+      "shot_count": {
+        "name": "Bezüge"
+      }
+    },
+    "switch": {
+      "app_pause": {
+        "name": "Für Roxy-App freigeben"
+      }
+    }
+  },
+  "exceptions": {
+    "no_connectable_adapter": {
+      "message": "Kein verbindungsfähiger Bluetooth-Adapter oder Proxy verfügbar."
+    }
+  }
+}

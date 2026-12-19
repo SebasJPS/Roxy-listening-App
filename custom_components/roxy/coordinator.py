@@ -1,0 +1,347 @@
+"""Bluetooth-Verbindung zur Roxy: verbinden, Daten abonnieren, neu verbinden, Pause für die App."""
+
+from __future__ import annotations
+
+import asyncio
+from collections import deque
+from collections.abc import Callable
+import dataclasses
+from datetime import datetime, timedelta
+import logging
+
+from bleak.backends.device import BLEDevice
+from bleak.exc import BleakError
+from bleak_retry_connector import (
+    BleakClientWithServiceCache,
+    BleakNotFoundError,
+    establish_connection,
+)
+
+from homeassistant.components import bluetooth
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers.event import async_call_later
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    CONF_MIN_SHOT_SECONDS,
+    CONF_PAUSE_MINUTES,
+    CONF_READY_DELTA,
+    DEFAULT_MIN_SHOT_SECONDS,
+    DEFAULT_PAUSE_MINUTES,
+    DEFAULT_READY_DELTA,
+    DEVICE_NAME,
+    FINALIZE_DELAY_S,
+    RECONNECT_MAX_S,
+    RECONNECT_MIN_S,
+    SHOT_UUID,
+    TEMP_UUID,
+    WAIT_FOR_ADVERTISEMENT_S,
+)
+from .protocol import RoxyParser, RoxyState, ShotResult, Update, decode
+
+_LOGGER = logging.getLogger(__name__)
+
+ShotListener = Callable[[ShotResult, datetime], None]
+
+
+class RoxyCoordinator:
+    """Hält die (einzige) Bluetooth-Verbindung zur Maschine und verteilt die Daten."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, address: str) -> None:
+        self.hass = hass
+        self.entry = entry
+        self.address = address
+        self.parser = RoxyParser()
+        self.connected = False
+        self.paused_until: datetime | None = None
+        self.last_shot: ShotResult | None = None
+        self.last_shot_at: datetime | None = None
+        self.raw_messages: deque[str] = deque(maxlen=30)  # für die Diagnose
+
+        self._listeners: list[CALLBACK_TYPE] = []
+        self._shot_listeners: list[ShotListener] = []
+        self._task: asyncio.Task | None = None
+        self._stopping = False
+        self._advertised = asyncio.Event()
+        self._resume = asyncio.Event()
+        self._resume.set()
+        self._session_end = asyncio.Event()
+        self._client: BleakClientWithServiceCache | None = None
+        self._finalize_unsub: CALLBACK_TYPE | None = None
+        self._resume_unsub: CALLBACK_TYPE | None = None
+        self._warned_truncated = False
+
+    # ------------------------------------------------------------------ Optionen
+
+    @property
+    def pause_minutes(self) -> int:
+        return int(self.entry.options.get(CONF_PAUSE_MINUTES, DEFAULT_PAUSE_MINUTES))
+
+    @property
+    def min_shot_seconds(self) -> float:
+        return float(self.entry.options.get(CONF_MIN_SHOT_SECONDS, DEFAULT_MIN_SHOT_SECONDS))
+
+    @property
+    def ready_delta(self) -> float:
+        return float(self.entry.options.get(CONF_READY_DELTA, DEFAULT_READY_DELTA))
+
+    @property
+    def state(self) -> RoxyState:
+        return self.parser.state
+
+    @property
+    def paused(self) -> bool:
+        return self.paused_until is not None
+
+    # ------------------------------------------------------------------ Listener
+
+    @callback
+    def async_add_listener(self, update_callback: CALLBACK_TYPE) -> CALLBACK_TYPE:
+        """Wird bei jeder Datenänderung aufgerufen."""
+        self._listeners.append(update_callback)
+        return lambda: self._listeners.remove(update_callback)
+
+    @callback
+    def async_add_shot_listener(self, shot_callback: ShotListener) -> CALLBACK_TYPE:
+        """Wird einmal pro abgeschlossenem Bezug aufgerufen."""
+        self._shot_listeners.append(shot_callback)
+        return lambda: self._shot_listeners.remove(shot_callback)
+
+    @callback
+    def _async_update_listeners(self) -> None:
+        for update_callback in list(self._listeners):
+            update_callback()
+
+    # ------------------------------------------------------------------ Start/Stopp
+
+    @callback
+    def async_start(self) -> CALLBACK_TYPE:
+        """Verbindungsschleife starten. Gibt eine Funktion zum Abmelden des BT-Callbacks zurück."""
+        unsub = bluetooth.async_register_callback(
+            self.hass,
+            self._async_on_advertisement,
+            bluetooth.BluetoothCallbackMatcher(address=self.address, connectable=True),
+            bluetooth.BluetoothScanningMode.ACTIVE,
+        )
+        self._task = self.entry.async_create_background_task(
+            self.hass, self._async_run(), f"roxy connection {self.address}"
+        )
+        return unsub
+
+    async def async_stop(self) -> None:
+        """Verbindung trennen und Schleife beenden."""
+        self._stopping = True
+        self._cancel_timers()
+        self._session_end.set()
+        self._resume.set()
+        self._advertised.set()
+        if self._client is not None and self._client.is_connected:
+            try:
+                await self._client.disconnect()
+            except BleakError:
+                pass
+        if self._task is not None:
+            self._task.cancel()
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
+
+    def _cancel_timers(self) -> None:
+        if self._finalize_unsub is not None:
+            self._finalize_unsub()
+            self._finalize_unsub = None
+        if self._resume_unsub is not None:
+            self._resume_unsub()
+            self._resume_unsub = None
+
+    @callback
+    def _async_on_advertisement(
+        self,
+        service_info: bluetooth.BluetoothServiceInfoBleak,
+        change: bluetooth.BluetoothChange,
+    ) -> None:
+        self._advertised.set()
+
+    # ------------------------------------------------------------------ Pause für die App
+
+    @callback
+    def async_pause(self, minutes: int | None = None) -> None:
+        """Verbindung freigeben, damit sich die offizielle Roxy-App verbinden kann."""
+        minutes = self.pause_minutes if minutes is None else minutes
+        self.paused_until = dt_util.utcnow() + timedelta(minutes=minutes)
+        self._resume.clear()
+        self._session_end.set()
+        if self._resume_unsub is not None:
+            self._resume_unsub()
+        self._resume_unsub = async_call_later(
+            self.hass, timedelta(minutes=minutes), self._async_resume_timer
+        )
+        _LOGGER.info("Roxy: Verbindung für %s min freigegeben", minutes)
+        self._async_update_listeners()
+
+    @callback
+    def async_resume(self) -> None:
+        """Pause beenden und wieder verbinden."""
+        if self._resume_unsub is not None:
+            self._resume_unsub()
+            self._resume_unsub = None
+        self.paused_until = None
+        self._resume.set()
+        self._advertised.set()
+        self._async_update_listeners()
+
+    @callback
+    def _async_resume_timer(self, _now: datetime) -> None:
+        self._resume_unsub = None
+        self.async_resume()
+
+    # ------------------------------------------------------------------ Verbindungsschleife
+
+    def _ble_device(self) -> BLEDevice | None:
+        return bluetooth.async_ble_device_from_address(
+            self.hass, self.address, connectable=True
+        )
+
+    async def _async_run(self) -> None:
+        backoff = RECONNECT_MIN_S
+        while not self._stopping:
+            if self.paused:
+                await self._resume.wait()
+                continue
+
+            device = self._ble_device()
+            if device is None:
+                # Maschine aus oder außer Reichweite: auf das nächste Advertisement warten.
+                self._advertised.clear()
+                try:
+                    async with asyncio.timeout(WAIT_FOR_ADVERTISEMENT_S):
+                        await self._advertised.wait()
+                except TimeoutError:
+                    pass
+                continue
+
+            try:
+                await self._async_session(device)
+                backoff = RECONNECT_MIN_S
+                if not self.paused and not self._stopping:
+                    # Maschine hat getrennt (meist: ausgeschaltet) – kurz warten
+                    await asyncio.sleep(RECONNECT_MIN_S)
+            except asyncio.CancelledError:
+                raise
+            except (BleakNotFoundError, BleakError, TimeoutError, OSError) as err:
+                _LOGGER.debug("Roxy: keine Verbindung (%s), neuer Versuch in %.0f s", err, backoff)
+                await asyncio.sleep(backoff)
+                backoff = min(backoff * 2, RECONNECT_MAX_S)
+
+    async def _async_session(self, device: BLEDevice) -> None:
+        self._session_end.clear()
+
+        def _on_disconnect(_client: BleakClientWithServiceCache) -> None:
+            self._session_end.set()
+
+        client = await establish_connection(
+            BleakClientWithServiceCache,
+            device,
+            DEVICE_NAME,
+            disconnected_callback=_on_disconnect,
+            ble_device_callback=lambda: self._ble_device() or device,
+        )
+        self._client = client
+        try:
+            try:
+                await client.start_notify(SHOT_UUID, self._on_notify)
+                await client.start_notify(TEMP_UUID, self._on_notify)
+            except BleakError:
+                # Veralteter Service-Cache (z. B. nach Firmware-Update der Maschine)
+                await client.clear_cache()
+                raise
+            _LOGGER.info("Roxy verbunden (%s)", self.address)
+            self._set_connected(True)
+            if self._stopping or self.paused:
+                return
+            await self._session_end.wait()
+        finally:
+            self._set_connected(False)
+            self._client = None
+            if client.is_connected:
+                try:
+                    await client.disconnect()
+                except BleakError:
+                    pass
+            _LOGGER.info("Roxy getrennt")
+
+    @callback
+    def _set_connected(self, connected: bool) -> None:
+        if self.connected == connected:
+            return
+        self.connected = connected
+        if not connected:
+            if self._finalize_unsub is not None:  # Bezug war schon fertig: jetzt abschließen
+                self._finalize_unsub()
+                self._finalize_unsub = None
+                self._async_finalize_shot()
+            self.parser.reset_live()
+        self._async_update_listeners()
+
+    # ------------------------------------------------------------------ Daten
+
+    def _on_notify(self, _sender: object, data: bytearray) -> None:
+        self._async_handle_message(decode(data))
+
+    @callback
+    def _async_handle_message(self, msg: str) -> None:
+        """Eine Textnachricht verarbeiten (auch für Tests und Wiedergabe)."""
+        self.raw_messages.append(msg)
+        flags = self.parser.feed(msg)
+
+        if flags & Update.INVALID:
+            if msg.startswith("SHOT:") and not self._warned_truncated:
+                self._warned_truncated = True
+                _LOGGER.warning(
+                    "Roxy: unvollständige Nachricht (%d Zeichen). Wird die MTU nicht "
+                    "ausgehandelt, schneidet der Bluetooth-Adapter Nachrichten ab: %s",
+                    len(msg),
+                    msg,
+                )
+            return
+
+        if flags & Update.SHOT_STARTED and self._finalize_unsub is not None:
+            # Neuer Bezug, bevor der alte abgeschlossen wurde
+            self._finalize_unsub()
+            self._finalize_unsub = None
+            self._async_finalize_shot(self._pending_shot)
+
+        if flags & Update.SHOT_ENDED:
+            self._pending_shot = self.parser.last_shot
+            self._finalize_unsub = async_call_later(
+                self.hass, FINALIZE_DELAY_S, self._async_finalize_timer
+            )
+
+        if flags & Update.DATA:
+            self._async_update_listeners()
+
+    _pending_shot: ShotResult | None = None
+
+    @callback
+    def _async_finalize_timer(self, _now: datetime) -> None:
+        self._finalize_unsub = None
+        self._async_finalize_shot()
+
+    @callback
+    def _async_finalize_shot(self, shot: ShotResult | None = None) -> None:
+        shot = shot or self._pending_shot
+        self._pending_shot = None
+        if shot is None:
+            return
+        if shot.duration_s < self.min_shot_seconds:
+            _LOGGER.debug("Roxy: Bezug %.1f s zu kurz, wird nicht gezählt", shot.duration_s)
+            return
+        shot = dataclasses.replace(shot, samples=list(shot.samples))  # entkoppeln
+        self.last_shot = shot
+        self.last_shot_at = dt_util.utcnow()
+        _LOGGER.debug("Roxy: Bezug fertig %s", shot.summary())
+        for shot_callback in list(self._shot_listeners):
+            shot_callback(shot, self.last_shot_at)
+        self._async_update_listeners()

@@ -1,0 +1,115 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "description": "Choose the Roxy Espresso. If it is not listed: switch the machine on and close the Roxy app on your phone (the machine accepts only one Bluetooth connection).",
+        "data": {
+          "address": "Device"
+        }
+      },
+      "bluetooth_confirm": {
+        "description": "Set up the Roxy Espresso ({address})? Home Assistant will keep the Bluetooth connection, so the Roxy app can only connect while the \"Release for Roxy app\" switch is on."
+      }
+    },
+    "abort": {
+      "already_configured": "This machine is already set up.",
+      "no_devices_found": "No Roxy found. Switch the machine on, close the Roxy app and make sure a Bluetooth adapter or ESPHome Bluetooth proxy is in range."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "pause_minutes": "Release duration for the Roxy app",
+          "min_shot_seconds": "Minimum shot duration",
+          "ready_delta": "Ready threshold below target temperature"
+        },
+        "data_description": {
+          "pause_minutes": "How long Home Assistant stays disconnected after the release switch is turned on.",
+          "min_shot_seconds": "Shorter pump runs (e.g. flushing) are not counted as a shot.",
+          "ready_delta": "The machine counts as ready when the heater is at most this far below the target temperature."
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "connected": {
+        "name": "Connected"
+      },
+      "brewing": {
+        "name": "Brewing"
+      },
+      "ready": {
+        "name": "Ready"
+      }
+    },
+    "event": {
+      "shot": {
+        "name": "Shot",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "shot_finished": "Shot finished"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "pressure": {
+        "name": "Pressure"
+      },
+      "flow": {
+        "name": "Flow"
+      },
+      "weight": {
+        "name": "Weight"
+      },
+      "target_weight": {
+        "name": "Target weight"
+      },
+      "shot_time": {
+        "name": "Shot time"
+      },
+      "brew_temperature": {
+        "name": "Brew temperature"
+      },
+      "heater_temperature": {
+        "name": "Heater temperature"
+      },
+      "target_temperature": {
+        "name": "Target temperature"
+      },
+      "last_shot": {
+        "name": "Last shot"
+      },
+      "last_shot_duration": {
+        "name": "Last shot duration"
+      },
+      "last_shot_weight": {
+        "name": "Last shot weight"
+      },
+      "last_shot_max_pressure": {
+        "name": "Last shot max pressure"
+      },
+      "last_shot_brew_temperature": {
+        "name": "Last shot brew temperature"
+      },
+      "shot_count": {
+        "name": "Shots"
+      }
+    },
+    "switch": {
+      "app_pause": {
+        "name": "Release for Roxy app"
+      }
+    }
+  },
+  "exceptions": {
+    "no_connectable_adapter": {
+      "message": "No Bluetooth adapter or proxy that can connect is available."
+    }
+  }
+}

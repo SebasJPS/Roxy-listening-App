@@ -1,0 +1,247 @@
+"""Sensoren: Live-Werte während des Bezugs, Temperaturen und Ergebnis des letzten Bezugs."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from homeassistant.components.sensor import (
+    RestoreSensor,
+    SensorDeviceClass,
+    SensorEntity,
+    SensorEntityDescription,
+    SensorStateClass,
+)
+from homeassistant.const import (
+    UnitOfMass,
+    UnitOfPressure,
+    UnitOfTemperature,
+    UnitOfTime,
+    UnitOfVolumeFlowRate,
+)
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from . import RoxyConfigEntry
+from .entity import RoxyEntity
+from .protocol import RoxyState, ShotResult
+
+
+@dataclass(frozen=True, kw_only=True)
+class RoxyLiveDescription(SensorEntityDescription):
+    """Live-Wert aus dem aktuellen Zustand."""
+
+    value_fn: Callable[[RoxyState], float | None]
+    needs_temp: bool = False
+
+
+@dataclass(frozen=True, kw_only=True)
+class RoxyShotDescription(SensorEntityDescription):
+    """Wert des zuletzt abgeschlossenen Bezugs."""
+
+    value_fn: Callable[[ShotResult, datetime], Any]
+
+
+_TEMP = {
+    "device_class": SensorDeviceClass.TEMPERATURE,
+    "native_unit_of_measurement": UnitOfTemperature.CELSIUS,
+    "state_class": SensorStateClass.MEASUREMENT,
+    "suggested_display_precision": 1,
+}
+
+LIVE_SENSORS: tuple[RoxyLiveDescription, ...] = (
+    RoxyLiveDescription(
+        key="pressure",
+        translation_key="pressure",
+        device_class=SensorDeviceClass.PRESSURE,
+        native_unit_of_measurement=UnitOfPressure.BAR,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        value_fn=lambda s: s.pressure,
+    ),
+    RoxyLiveDescription(
+        key="flow",
+        translation_key="flow",
+        device_class=SensorDeviceClass.VOLUME_FLOW_RATE,
+        native_unit_of_measurement=UnitOfVolumeFlowRate.MILLILITERS_PER_SECOND,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        value_fn=lambda s: s.flow,
+    ),
+    RoxyLiveDescription(
+        key="weight",
+        translation_key="weight",
+        device_class=SensorDeviceClass.WEIGHT,
+        native_unit_of_measurement=UnitOfMass.GRAMS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        value_fn=lambda s: s.weight,
+    ),
+    RoxyLiveDescription(
+        key="target_weight",
+        translation_key="target_weight",
+        device_class=SensorDeviceClass.WEIGHT,
+        native_unit_of_measurement=UnitOfMass.GRAMS,
+        suggested_display_precision=1,
+        value_fn=lambda s: s.weight_target,
+    ),
+    RoxyLiveDescription(
+        key="shot_time",
+        translation_key="shot_time",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.SECONDS,
+        suggested_display_precision=1,
+        value_fn=lambda s: s.shot_time_s,
+    ),
+    RoxyLiveDescription(
+        key="brew_temperature",
+        translation_key="brew_temperature",
+        value_fn=lambda s: s.temp_brew,
+        needs_temp=True,
+        **_TEMP,
+    ),
+    RoxyLiveDescription(
+        key="heater_temperature",
+        translation_key="heater_temperature",
+        value_fn=lambda s: s.temp_heater,
+        needs_temp=True,
+        **_TEMP,
+    ),
+    RoxyLiveDescription(
+        key="target_temperature",
+        translation_key="target_temperature",
+        value_fn=lambda s: s.temp_target,
+        needs_temp=True,
+        **{**_TEMP, "state_class": None},
+    ),
+)
+
+SHOT_SENSORS: tuple[RoxyShotDescription, ...] = (
+    RoxyShotDescription(
+        key="last_shot",
+        translation_key="last_shot",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=lambda shot, at: at,
+    ),
+    RoxyShotDescription(
+        key="last_shot_duration",
+        translation_key="last_shot_duration",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.SECONDS,
+        suggested_display_precision=1,
+        value_fn=lambda shot, at: round(shot.duration_s, 1),
+    ),
+    RoxyShotDescription(
+        key="last_shot_weight",
+        translation_key="last_shot_weight",
+        device_class=SensorDeviceClass.WEIGHT,
+        native_unit_of_measurement=UnitOfMass.GRAMS,
+        suggested_display_precision=1,
+        value_fn=lambda shot, at: round(shot.weight_g, 1),
+    ),
+    RoxyShotDescription(
+        key="last_shot_max_pressure",
+        translation_key="last_shot_max_pressure",
+        device_class=SensorDeviceClass.PRESSURE,
+        native_unit_of_measurement=UnitOfPressure.BAR,
+        suggested_display_precision=1,
+        value_fn=lambda shot, at: round(shot.max_pressure_bar, 1),
+    ),
+    RoxyShotDescription(
+        key="last_shot_brew_temperature",
+        translation_key="last_shot_brew_temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        suggested_display_precision=1,
+        value_fn=lambda shot, at: (
+            None if shot.avg_brew_temp_c is None else round(shot.avg_brew_temp_c, 1)
+        ),
+    ),
+)
+
+SHOT_COUNT = SensorEntityDescription(
+    key="shot_count",
+    translation_key="shot_count",
+    state_class=SensorStateClass.TOTAL_INCREASING,
+)
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: RoxyConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    coordinator = entry.runtime_data
+    entities: list[SensorEntity] = [RoxyLiveSensor(coordinator, d) for d in LIVE_SENSORS]
+    entities += [RoxyShotSensor(coordinator, d) for d in SHOT_SENSORS]
+    entities.append(RoxyShotCountSensor(coordinator, SHOT_COUNT))
+    async_add_entities(entities)
+
+
+class RoxyLiveSensor(RoxyEntity, SensorEntity):
+    """Wert, der nur bei bestehender Verbindung gilt."""
+
+    entity_description: RoxyLiveDescription
+
+    @property
+    def available(self) -> bool:
+        st = self.coordinator.state
+        if not self.coordinator.connected:
+            return False
+        return st.have_temp or not self.entity_description.needs_temp
+
+    @property
+    def native_value(self) -> float | None:
+        return self.entity_description.value_fn(self.coordinator.state)
+
+
+class RoxyShotSensor(RoxyEntity, RestoreSensor):
+    """Ergebnis des letzten Bezugs; bleibt über Neustarts erhalten."""
+
+    entity_description: RoxyShotDescription
+    _unrecorded_attributes = frozenset({"curve"})
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if (last := await self.async_get_last_sensor_data()) is not None:
+            self._attr_native_value = last.native_value
+        self.async_on_remove(self.coordinator.async_add_shot_listener(self._on_shot))
+
+    def _handle_update(self) -> None:
+        """Nur bei einem neuen Bezug schreiben, nicht bei jedem Datenpaket."""
+
+    @callback
+    def _on_shot(self, shot: ShotResult, at: datetime) -> None:
+        self._attr_native_value = self.entity_description.value_fn(shot, at)
+        if self.entity_description.key == "last_shot":
+            self._attr_extra_state_attributes = {
+                **shot.summary(),
+                "curve": shot.curve(),
+            }
+        self.async_write_ha_state()
+
+
+class RoxyShotCountSensor(RoxyEntity, RestoreSensor):
+    """Zählt die Bezüge, die Home Assistant mitbekommen hat."""
+
+    _attr_native_value: int = 0
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if (last := await self.async_get_last_sensor_data()) is not None:
+            try:
+                self._attr_native_value = int(last.native_value or 0)
+            except (TypeError, ValueError):
+                self._attr_native_value = 0
+        self.async_on_remove(self.coordinator.async_add_shot_listener(self._on_shot))
+
+    def _handle_update(self) -> None:
+        """Nur bei einem neuen Bezug schreiben."""
+
+    @callback
+    def _on_shot(self, shot: ShotResult, at: datetime) -> None:
+        self._attr_native_value += 1
+        self.async_write_ha_state()
+

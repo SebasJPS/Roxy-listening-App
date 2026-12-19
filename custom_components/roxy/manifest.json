@@ -1,0 +1,30 @@
+{
+  "domain": "roxy",
+  "name": "Roxy Espresso",
+  "bluetooth": [
+    {
+      "local_name": "ROXY",
+      "connectable": true
+    },
+    {
+      "service_uuid": "3f9a5dd1-37be-4822-a1f0-0f4e5d71176d",
+      "connectable": true
+    }
+  ],
+  "codeowners": [
+    "@SebasJPS"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "bluetooth_adapters"
+  ],
+  "documentation": "https://github.com/SebasJPS/Roxy-listening-App",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/SebasJPS/Roxy-listening-App/issues",
+  "loggers": [
+    "bleak_retry_connector"
+  ],
+  "requirements": [],
+  "version": "0.1.0"
+}
