@@ -43,3 +43,14 @@ def test_trailing_updates_weight():
     f = p.feed("SHOT:0;0;0;0;92;91;90;92;30.5;20.6;20400;16;0;3;0")
     assert f & Update.TRAILING
     assert p.last_shot.weight_g == 20.6 and p.last_shot.duration_s == 20.0
+
+
+def test_moved_cup_does_not_change_final_weight():
+    """Nach dem Bezug zählt nur Nachtropfen, nicht das Wegnehmen oder Andrücken der Tasse."""
+    p = RoxyParser()
+    p.feed("SHOT:10;6;1.6;1.6;92;91;90;92;30.5;28.0;24000;8;1;0;1")
+    p.feed("SHOT:0;0;0;0;92;91;90;92;30.5;28.7;24800;16;0;3;0")
+    for weight in (29.1, 95.0, 12.0, -45.0):
+        p.feed(f"SHOT:0;0;0;0;92;91;90;92;30.5;{weight};25200;16;0;3;0")
+    assert p.last_shot.weight_g == 29.1
+    assert p.state.weight == -45.0  # die Live-Anzeige folgt weiter der Waage

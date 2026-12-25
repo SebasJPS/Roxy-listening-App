@@ -18,6 +18,12 @@ DEFAULT_READY_DELTA = 1.5  # °C unter Ziel gilt als "bereit"
 
 # Nach dem Bezugsende kommen noch einige Pakete mit dem Endgewicht.
 FINALIZE_DELAY_S = 3.0
+# Bricht die Verbindung im Bezug ab, kann er so lange nach dem Neuverbinden weiterlaufen.
+INTERRUPTED_GRACE_S = 60.0
+# "bereit" geht erst wieder aus, wenn der Heizer so weit unter die Schwelle fällt.
+READY_HYSTERESIS_C = 2.0
+# Temperaturen im Leerlauf höchstens so oft weitergeben (sonst alle 1–2 s ein Datenbankeintrag).
+IDLE_UPDATE_S = 15.0
 RECONNECT_MIN_S = 5.0
 RECONNECT_MAX_S = 60.0
 WAIT_FOR_ADVERTISEMENT_S = 60.0

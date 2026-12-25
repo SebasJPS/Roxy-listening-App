@@ -25,13 +25,6 @@ class RoxyBinaryDescription(BinarySensorEntityDescription):
     available_fn: Callable[[RoxyCoordinator], bool] = lambda c: c.connected
 
 
-def _ready(c: RoxyCoordinator) -> bool | None:
-    st = c.state
-    if st.temp_heater is None or st.temp_target is None:
-        return None
-    return st.temp_heater >= st.temp_target - c.ready_delta
-
-
 BINARY_SENSORS: tuple[RoxyBinaryDescription, ...] = (
     RoxyBinaryDescription(
         key="connected",
@@ -50,7 +43,7 @@ BINARY_SENSORS: tuple[RoxyBinaryDescription, ...] = (
     RoxyBinaryDescription(
         key="ready",
         translation_key="ready",
-        is_on_fn=_ready,
+        is_on_fn=lambda c: c.ready,
         available_fn=lambda c: c.connected and c.state.have_temp,
     ),
 )

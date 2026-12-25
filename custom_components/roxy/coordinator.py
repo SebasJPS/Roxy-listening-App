@@ -8,12 +8,13 @@ from collections.abc import Callable
 import dataclasses
 from datetime import datetime, timedelta
 import logging
+import time
 
 from bleak.backends.device import BLEDevice
 from bleak.exc import BleakError
 from bleak_retry_connector import (
+    BLEAK_RETRY_EXCEPTIONS,
     BleakClientWithServiceCache,
-    BleakNotFoundError,
     establish_connection,
 )
 
@@ -32,6 +33,9 @@ from .const import (
     DEFAULT_READY_DELTA,
     DEVICE_NAME,
     FINALIZE_DELAY_S,
+    IDLE_UPDATE_S,
+    INTERRUPTED_GRACE_S,
+    READY_HYSTERESIS_C,
     RECONNECT_MAX_S,
     RECONNECT_MIN_S,
     SHOT_UUID,
@@ -41,6 +45,9 @@ from .const import (
 from .protocol import RoxyParser, RoxyState, ShotResult, Update, decode
 
 _LOGGER = logging.getLogger(__name__)
+
+# Im Betrieb übliche Bluetooth-Fehler; alles andere wird als Fehler protokolliert.
+_CONNECTION_ERRORS = (*BLEAK_RETRY_EXCEPTIONS, OSError)
 
 ShotListener = Callable[[ShotResult, datetime], None]
 
@@ -55,6 +62,7 @@ class RoxyCoordinator:
         self.parser = RoxyParser()
         self.connected = False
         self.paused_until: datetime | None = None
+        self.ready: bool | None = None  # Heizer auf Temperatur
         self.last_shot: ShotResult | None = None
         self.last_shot_at: datetime | None = None
         self.raw_messages: deque[str] = deque(maxlen=30)  # für die Diagnose
@@ -68,7 +76,11 @@ class RoxyCoordinator:
         self._resume.set()
         self._session_end = asyncio.Event()
         self._client: BleakClientWithServiceCache | None = None
+        # Beendeter oder abgebrochener Bezug, der noch nicht gewertet ist
+        self._pending_shot: ShotResult | None = None
+        self._pending_at: datetime | None = None
         self._finalize_unsub: CALLBACK_TYPE | None = None
+        self._last_idle_update: float | None = None
         self._resume_unsub: CALLBACK_TYPE | None = None
         self._warned_truncated = False
 
@@ -113,6 +125,13 @@ class RoxyCoordinator:
         for update_callback in list(self._listeners):
             update_callback()
 
+    @callback
+    def async_options_updated(self) -> None:
+        """Optionen werden direkt gelesen; nur "bereit" muss neu bewertet werden."""
+        self.ready = None
+        self._update_ready()
+        self._async_update_listeners()
+
     # ------------------------------------------------------------------ Start/Stopp
 
     @callback
@@ -132,29 +151,21 @@ class RoxyCoordinator:
     async def async_stop(self) -> None:
         """Verbindung trennen und Schleife beenden."""
         self._stopping = True
-        self._cancel_timers()
+        self._async_finalize_shot()
+        if self._resume_unsub is not None:
+            self._resume_unsub()
+            self._resume_unsub = None
         self._session_end.set()
         self._resume.set()
         self._advertised.set()
-        if self._client is not None and self._client.is_connected:
-            try:
-                await self._client.disconnect()
-            except BleakError:
-                pass
+        if self._client is not None:
+            await self._async_disconnect(self._client)
         if self._task is not None:
             self._task.cancel()
             try:
                 await self._task
             except asyncio.CancelledError:
                 pass
-
-    def _cancel_timers(self) -> None:
-        if self._finalize_unsub is not None:
-            self._finalize_unsub()
-            self._finalize_unsub = None
-        if self._resume_unsub is not None:
-            self._resume_unsub()
-            self._resume_unsub = None
 
     @callback
     def _async_on_advertisement(
@@ -228,16 +239,28 @@ class RoxyCoordinator:
                 if not self.paused and not self._stopping:
                     # Maschine hat getrennt (meist: ausgeschaltet) – kurz warten
                     await asyncio.sleep(RECONNECT_MIN_S)
-            except asyncio.CancelledError:
-                raise
-            except (BleakNotFoundError, BleakError, TimeoutError, OSError) as err:
-                _LOGGER.debug("Roxy: keine Verbindung (%s), neuer Versuch in %.0f s", err, backoff)
+            except Exception as err:  # die Schleife muss jeden Fehler überleben
+                expected = isinstance(err, _CONNECTION_ERRORS)
+                _LOGGER.log(
+                    logging.DEBUG if expected else logging.ERROR,
+                    "Roxy: keine Verbindung (%r), neuer Versuch in %.0f s",
+                    err,
+                    backoff,
+                    exc_info=not expected,
+                )
                 await asyncio.sleep(backoff)
                 backoff = min(backoff * 2, RECONNECT_MAX_S)
 
-    async def _async_session(self, device: BLEDevice) -> None:
-        self._session_end.clear()
+    @staticmethod
+    async def _async_disconnect(client: BleakClientWithServiceCache) -> None:
+        if not client.is_connected:
+            return
+        try:
+            await client.disconnect()
+        except _CONNECTION_ERRORS as err:
+            _LOGGER.debug("Roxy: Trennen fehlgeschlagen (%r)", err)
 
+    async def _async_session(self, device: BLEDevice) -> None:
         def _on_disconnect(_client: BleakClientWithServiceCache) -> None:
             self._session_end.set()
 
@@ -249,7 +272,11 @@ class RoxyCoordinator:
             ble_device_callback=lambda: self._ble_device() or device,
         )
         self._client = client
+        # Fehlversuche in establish_connection können das Ende schon gemeldet haben.
+        self._session_end.clear()
         try:
+            if self._stopping or self.paused or not client.is_connected:
+                return
             try:
                 await client.start_notify(SHOT_UUID, self._on_notify)
                 await client.start_notify(TEMP_UUID, self._on_notify)
@@ -259,17 +286,11 @@ class RoxyCoordinator:
                 raise
             _LOGGER.info("Roxy verbunden (%s)", self.address)
             self._set_connected(True)
-            if self._stopping or self.paused:
-                return
             await self._session_end.wait()
         finally:
             self._set_connected(False)
             self._client = None
-            if client.is_connected:
-                try:
-                    await client.disconnect()
-                except BleakError:
-                    pass
+            await self._async_disconnect(client)
             _LOGGER.info("Roxy getrennt")
 
     @callback
@@ -278,12 +299,30 @@ class RoxyCoordinator:
             return
         self.connected = connected
         if not connected:
-            if self._finalize_unsub is not None:  # Bezug war schon fertig: jetzt abschließen
-                self._finalize_unsub()
-                self._finalize_unsub = None
-                self._async_finalize_shot()
-            self.parser.reset_live()
+            if self._pending_shot is not None and self._pending_shot.complete:
+                self._async_finalize_shot()  # das Endgewicht kommt nicht mehr
+            interrupted = self.parser.reset_live()
+            if interrupted is not None and not self._stopping:
+                self._async_hold_shot(interrupted, INTERRUPTED_GRACE_S, dt_util.utcnow())
+            self._last_idle_update = None
+            self._update_ready()
         self._async_update_listeners()
+
+    def _update_ready(self) -> bool:
+        """Neu bewerten, ob die Maschine bereit ist. Gibt zurück, ob es sich geändert hat.
+
+        Beim Bezug kühlt der Heizer unter die Schwelle ab; die Maschine bleibt trotzdem bereit.
+        """
+        st = self.state
+        before = self.ready
+        if st.temp_heater is None or st.temp_target is None:
+            self.ready = None
+        else:
+            threshold = st.temp_target - self.ready_delta
+            if before:
+                threshold -= READY_HYSTERESIS_C
+            self.ready = st.temp_heater >= threshold or bool(before and st.brewing)
+        return self.ready != before
 
     # ------------------------------------------------------------------ Daten
 
@@ -307,22 +346,47 @@ class RoxyCoordinator:
                 )
             return
 
-        if flags & Update.SHOT_STARTED and self._finalize_unsub is not None:
-            # Neuer Bezug, bevor der alte abgeschlossen wurde
-            self._finalize_unsub()
-            self._finalize_unsub = None
-            self._async_finalize_shot(self._pending_shot)
+        if flags & Update.SHOT_STARTED:
+            self._async_finalize_shot()  # falls der vorige noch nicht gewertet ist
+        if flags & Update.SHOT_RESUMED:
+            self._async_take_pending()  # läuft weiter und wird erst am Ende gewertet
+        if flags & Update.SHOT_ENDED and self.parser.last_shot is not None:
+            self._async_hold_shot(self.parser.last_shot, FINALIZE_DELAY_S)
 
-        if flags & Update.SHOT_ENDED:
-            self._pending_shot = self.parser.last_shot
-            self._finalize_unsub = async_call_later(
-                self.hass, FINALIZE_DELAY_S, self._async_finalize_timer
-            )
-
-        if flags & Update.DATA:
+        ready_changed = self._update_ready()
+        throttled = self._throttle_idle(msg)
+        if flags & Update.DATA and (ready_changed or not throttled):
             self._async_update_listeners()
 
-    _pending_shot: ShotResult | None = None
+    def _throttle_idle(self, msg: str) -> bool:
+        """Temperaturen im Leerlauf ausdünnen, Werte während des Bezugs nie."""
+        if self.state.brewing or not msg.startswith("TEMP:"):
+            return False
+        now = time.monotonic()
+        if self._last_idle_update is not None and now - self._last_idle_update < IDLE_UPDATE_S:
+            return True
+        self._last_idle_update = now
+        return False
+
+    @callback
+    def _async_hold_shot(
+        self, shot: ShotResult, delay: float, at: datetime | None = None
+    ) -> None:
+        """Bezug erst nach `delay` Sekunden werten."""
+        self._pending_shot = shot
+        self._pending_at = at
+        self._finalize_unsub = async_call_later(self.hass, delay, self._async_finalize_timer)
+
+    @callback
+    def _async_take_pending(self) -> tuple[ShotResult | None, datetime | None]:
+        """Zurückgehaltenen Bezug entnehmen, ohne ihn zu werten."""
+        if self._finalize_unsub is not None:
+            self._finalize_unsub()
+            self._finalize_unsub = None
+        shot, at = self._pending_shot, self._pending_at
+        self._pending_shot = self._pending_at = None
+        self.parser.interrupted = None
+        return shot, at
 
     @callback
     def _async_finalize_timer(self, _now: datetime) -> None:
@@ -330,9 +394,9 @@ class RoxyCoordinator:
         self._async_finalize_shot()
 
     @callback
-    def _async_finalize_shot(self, shot: ShotResult | None = None) -> None:
-        shot = shot or self._pending_shot
-        self._pending_shot = None
+    def _async_finalize_shot(self) -> None:
+        """Zurückgehaltenen Bezug jetzt werten, falls es einen gibt."""
+        shot, at = self._async_take_pending()
         if shot is None:
             return
         if shot.duration_s < self.min_shot_seconds:
@@ -340,7 +404,7 @@ class RoxyCoordinator:
             return
         shot = dataclasses.replace(shot, samples=list(shot.samples))  # entkoppeln
         self.last_shot = shot
-        self.last_shot_at = dt_util.utcnow()
+        self.last_shot_at = at or dt_util.utcnow()
         _LOGGER.debug("Roxy: Bezug fertig %s", shot.summary())
         for shot_callback in list(self._shot_listeners):
             shot_callback(shot, self.last_shot_at)

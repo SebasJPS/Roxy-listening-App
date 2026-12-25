@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from inspect import signature
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -23,7 +24,10 @@ from custom_components.roxy.const import DOMAIN, SERVICE_UUID, SHOT_UUID, TEMP_U
 
 ADDRESS = "AA:BB:CC:DD:EE:FF"
 REPLAY = Path(__file__).with_name("roxy_replay.txt").read_text().split()
-DEVICE = BLEDevice(ADDRESS, "ROXY", {}, )
+# Ältere bleak-Versionen (HA 2025.3) verlangen zusätzlich rssi.
+DEVICE = BLEDevice(
+    ADDRESS, "ROXY", {}, **({"rssi": -60} if "rssi" in signature(BLEDevice).parameters else {})
+)
 
 
 def service_info() -> BluetoothServiceInfoBleak:

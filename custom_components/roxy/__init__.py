@@ -45,5 +45,5 @@ async def async_unload_entry(hass: HomeAssistant, entry: RoxyConfigEntry) -> boo
 
 
 async def _async_options_updated(hass: HomeAssistant, entry: RoxyConfigEntry) -> None:
-    """Optionen werden direkt gelesen; nur die "bereit"-Schwelle braucht eine Aktualisierung."""
-    entry.runtime_data._async_update_listeners()  # noqa: SLF001
+    """Geänderte Optionen übernehmen."""
+    entry.runtime_data.async_options_updated()
