@@ -169,9 +169,13 @@ async def test_interrupted_shot_is_counted(
 
 
 async def test_shot_continues_after_reconnect(hass: HomeAssistant, roxy: SimpleNamespace) -> None:
+    now = 100.0
+    roxy.entry.runtime_data.parser.clock = lambda: now
     roxy.clients[0].send(_shot(0, 0))
     roxy.clients[0].send(_shot(10000, 8.0))
+    now += 6  # Bluetooth merkt den Abbruch erst nach einigen Sekunden
     await _reconnect(hass, roxy)
+    now += 2
 
     roxy.clients[1].send(_shot(18000, 20.0))
     roxy.clients[1].send(_shot(25000, 28.7, pump=False))
@@ -181,6 +185,26 @@ async def test_shot_continues_after_reconnect(hass: HomeAssistant, roxy: SimpleN
     assert last.attributes["duration_s"] == 25.0
     assert last.attributes["complete"] is True
     assert last.attributes["curve"]["time_s"] == [0.0, 10.0, 18.0]
+
+
+async def test_other_shot_after_reconnect_is_not_merged(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    """Während der Trennung endet der Bezug und ein neuer läuft beim Verbinden schon 15 s."""
+    now = 100.0
+    roxy.entry.runtime_data.parser.clock = lambda: now
+    roxy.clients[0].send(_shot(0, 0))
+    roxy.clients[0].send(_shot(10000, 8.0))
+    await _reconnect(hass, roxy)
+    now += 40
+
+    roxy.clients[1].send(_shot(15000, 12.0))
+    assert hass.states.get(SHOTS).state == "1"
+    assert hass.states.get(LAST_SHOT).attributes["complete"] is False
+    roxy.clients[1].send(_shot(28000, 30.0, pump=False))
+    await _advance(hass, 5)
+    assert hass.states.get(SHOTS).state == "2"
+    assert hass.states.get(LAST_SHOT).attributes["curve"]["time_s"] == [15.0]
 
 
 async def test_new_shot_after_interrupted_one(hass: HomeAssistant, roxy: SimpleNamespace) -> None:
