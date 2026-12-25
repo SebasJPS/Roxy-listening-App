@@ -1,0 +1,18 @@
+#!/bin/sh
+# Installiert die Testumgebung in das aktive Python.
+# Optionales Argument: Version von pytest-homeassistant-custom-component (legt die HA-Version fest).
+set -e
+python -m pip install -r requirements_test.txt ${1:+"pytest-homeassistant-custom-component==$1"}
+
+# Home Assistant installiert die Pakete seiner Bluetooth-Integration erst zur Laufzeit.
+# Die Tests brauchen sie vorher, und zwar genau in den Versionen, die diese HA-Version festlegt.
+python - <<'PY' | xargs python -m pip install
+import json
+from importlib.util import find_spec
+from pathlib import Path
+
+components = Path(find_spec("homeassistant").submodule_search_locations[0]) / "components"
+for name in ("bluetooth", "usb"):
+    manifest = json.loads((components / name / "manifest.json").read_text())
+    print("\n".join(manifest.get("requirements", [])))
+PY
