@@ -161,6 +161,17 @@ SHOT_SENSORS: tuple[RoxyShotDescription, ...] = (
     ),
 )
 
+# Attribute von "Letzter Bezug", die einen Neustart überstehen
+LAST_SHOT_ATTRIBUTES = (
+    "duration_s",
+    "weight_g",
+    "target_weight_g",
+    "max_pressure_bar",
+    "avg_brew_temp_c",
+    "complete",
+    "curve",
+)
+
 SHOT_COUNT = SensorEntityDescription(
     key="shot_count",
     translation_key="shot_count",
@@ -207,6 +218,15 @@ class RoxyShotSensor(RoxyEntity, RestoreSensor):
         await super().async_added_to_hass()
         if (last := await self.async_get_last_sensor_data()) is not None:
             self._attr_native_value = last.native_value
+        if (
+            self.entity_description.key == "last_shot"
+            and (state := await self.async_get_last_state()) is not None
+        ):
+            self._attr_extra_state_attributes = {
+                key: state.attributes[key]
+                for key in LAST_SHOT_ATTRIBUTES
+                if key in state.attributes
+            }
         self.async_on_remove(self.coordinator.async_add_shot_listener(self._on_shot))
 
     def _handle_update(self) -> None:

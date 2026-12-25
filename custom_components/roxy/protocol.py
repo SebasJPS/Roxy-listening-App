@@ -17,12 +17,16 @@ TEMP:<Ziel>;<Heizer>;<zweiter Fühler?>;<Brühtemp>;<?>  – alle 1–2 s
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import IntFlag
+import time
 
 SHOT_FIELDS = 15
 TEMP_FIELDS = 4
 MAX_SAMPLES = 400  # 400 × 0,4 s = 160 s
+RESUME_TOLERANCE_S = 3.0  # Spielraum für verzögert zugestellte Pakete
+MAX_DRIP_G = 5.0  # mehr tropft zwischen zwei Paketen nicht nach: dann wurde die Tasse bewegt
 
 
 class Update(IntFlag):
@@ -34,6 +38,7 @@ class Update(IntFlag):
     SHOT_ENDED = 4
     TRAILING = 8  # Nachlauf-Paket nach dem Bezug (Endgewicht)
     INVALID = 16  # unvollständige oder unbekannte Nachricht
+    SHOT_RESUMED = 32  # Bezug läuft nach einem Verbindungsabbruch weiter
 
 
 @dataclass
@@ -57,8 +62,9 @@ class ShotResult:
     max_pressure_bar: float
     avg_brew_temp_c: float | None
     samples: list[ShotSample] = field(default_factory=list)
+    complete: bool = True  # False: Verbindung brach vor dem Bezugsende ab
 
-    def summary(self) -> dict[str, float | None]:
+    def summary(self) -> dict[str, float | bool | None]:
         """Kurzform für Ereignisdaten."""
         return {
             "duration_s": round(self.duration_s, 1),
@@ -68,6 +74,7 @@ class ShotResult:
             "avg_brew_temp_c": (
                 None if self.avg_brew_temp_c is None else round(self.avg_brew_temp_c, 1)
             ),
+            "complete": self.complete,
         }
 
     def curve(self) -> dict[str, list[float]]:
@@ -119,13 +126,25 @@ def decode(data: bytes | bytearray) -> str:
 class RoxyParser:
     """Wertet SHOT:- und TEMP:-Nachrichten aus und erkennt Beginn und Ende eines Bezugs."""
 
-    def __init__(self) -> None:
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self.clock = clock
         self.state = RoxyState()
         self.last_shot: ShotResult | None = None
+        self.interrupted: RoxyState | None = None  # Stand beim Verbindungsabbruch im Bezug
+        self._last_sample_at = 0.0  # Empfangszeit des letzten Messpunkts
 
-    def reset_live(self) -> None:
-        """Nach Verbindungsabbruch: laufende Werte verwerfen, letzten Bezug behalten."""
-        self.state = RoxyState(weight_target=self.state.weight_target)
+    def reset_live(self) -> ShotResult | None:
+        """Nach Verbindungsabbruch: laufende Werte verwerfen, letzten Bezug behalten.
+
+        Lief gerade ein Bezug, kommt sein bisheriges Ergebnis zurück. Solange
+        `interrupted` gesetzt ist, kann er nach dem Neuverbinden weiterlaufen.
+        """
+        st = self.state
+        self.state = RoxyState(weight_target=st.weight_target)
+        if not st.brewing:
+            return None
+        self.interrupted = st
+        return self._result(st, complete=False)
 
     def feed(self, msg: str) -> Update:
         """Eine Nachricht verarbeiten."""
@@ -154,15 +173,22 @@ class RoxyParser:
             # Nachlauf-Pakete: Zeit bleibt stehen, nur das Gewicht läuft noch nach.
             if self.last_shot is not None and f[9] != st.weight:
                 st.weight = f[9]
-                self.last_shot.weight_g = f[9]
+                if 0 < f[9] - self.last_shot.weight_g <= MAX_DRIP_G:
+                    self.last_shot.weight_g = f[9]
                 return Update.DATA | Update.TRAILING
             return Update.NONE
 
-        if pump and not st.brewing:  # neuer Bezug beginnt
+        if pump and not st.brewing:
             st.brewing = True
-            st.samples = []
-            st.max_pressure = 0.0
-            result |= Update.SHOT_STARTED
+            before = self.interrupted
+            if before is not None and self._continues(before, f[10] / 1000.0):
+                st.samples = before.samples
+                st.max_pressure = before.max_pressure
+                result |= Update.SHOT_RESUMED
+            else:  # neuer Bezug beginnt
+                st.samples = []
+                st.max_pressure = 0.0
+                result |= Update.SHOT_STARTED
 
         st.temp_target, st.temp_heater, st.temp_brew = f[4], f[5], f[7]
         st.have_temp = True
@@ -171,6 +197,7 @@ class RoxyParser:
         if pump:
             st.pressure, st.flow = f[1], f[3]
             st.max_pressure = max(st.max_pressure, f[1])
+            self._last_sample_at = self.clock()
             if len(st.samples) < MAX_SAMPLES:
                 st.samples.append(ShotSample(st.shot_time_s, f[1], f[3], f[9], f[7]))
             return result
@@ -178,13 +205,23 @@ class RoxyParser:
         # erstes Paket mit Pumpe aus = Bezug fertig (entspricht der Live-Zeit der App)
         st.brewing = False
         st.pressure = st.flow = 0.0
+        self.last_shot = self._result(st, complete=True)
+        return result | Update.SHOT_ENDED
+
+    def _continues(self, before: RoxyState, shot_time_s: float) -> bool:
+        """Derselbe Bezug? Dann ist seine Zeit genau so weit gelaufen wie die Uhr."""
+        expected = before.shot_time_s + self.clock() - self._last_sample_at
+        return abs(shot_time_s - expected) <= RESUME_TOLERANCE_S
+
+    @staticmethod
+    def _result(st: RoxyState, *, complete: bool) -> ShotResult:
         temps = [s.temp for s in st.samples]
-        self.last_shot = ShotResult(
+        return ShotResult(
             duration_s=st.shot_time_s,
             weight_g=st.weight,
             target_weight_g=st.weight_target,
             max_pressure_bar=st.max_pressure,
             avg_brew_temp_c=sum(temps) / len(temps) if temps else None,
             samples=list(st.samples),
+            complete=complete,
         )
-        return result | Update.SHOT_ENDED

@@ -1,9 +1,7 @@
 MIT License
 
 Copyright (c) 2026 Sebastian Bennecke
-
-Protocol description and parser logic based on roxy-display
-(https://github.com/jeurgen/roxy-display), MIT License.
+Copyright (c) 2026 roxy-display contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
