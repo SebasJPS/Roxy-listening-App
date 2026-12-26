@@ -6,6 +6,8 @@ Eigene Integration, die sich per Bluetooth LE direkt mit der **Roxy Espresso** v
 
 Protokoll, Parser-Logik und der Testbezug stammen aus [jeurgen/roxy-display](https://github.com/jeurgen/roxy-display) (MIT). Unabhängiges Hobbyprojekt, nicht mit dem Hersteller verbunden.
 
+<a href="https://buymeacoffee.com/sebasbe"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="45"></a>
+
 ![Die Seite Roxy: links Bohnen, Rat, Bewertung und Verlauf, rechts der letzte Bezug mit Kurven für Druck, Fluss und Gewicht](docs/barista.png)
 
 ## Der Barista
@@ -227,3 +229,7 @@ Die Tests spielen einen aufgezeichneten Bezug (`tests/roxy_replay.txt`, 24,9 s /
 So entsteht ein Rat: `protocol.py` liest die Nachrichten, `analysis.py` macht daraus Kennzahlen, `advice.py` wählt nach festen Regeln einen Vorschlag, `phrases.py` formuliert ihn. Diese vier kommen ohne Home Assistant aus. `barista.py` merkt sich Bohnen, Bezüge und Rückmeldungen, `voice.py` versteht die Sätze, `intent.py` und `llm.py` sind der Zugang für Sprachmodelle.
 
 Die Karte liegt als einfaches JavaScript ohne Bibliotheken und ohne Build in `frontend/roxy-barista-card.js`. `dashboard.py` liefert sie aus und legt die Seite in der Seitenleiste an, `websocket.py` versorgt sie mit Daten. `connection.py` ordnet ein, warum eine Verbindung scheitert.
+
+## Unterstützen
+
+Die Integration ist kostenlos. Wenn sie dir zu besserem Espresso verhilft, freue ich mich über einen Kaffee: [buymeacoffee.com/sebasbe](https://buymeacoffee.com/sebasbe).
