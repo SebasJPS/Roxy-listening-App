@@ -23,12 +23,18 @@
         "data": {
           "pause_minutes": "Release duration for the Roxy app",
           "min_shot_seconds": "Minimum shot duration",
-          "ready_delta": "Ready threshold below target temperature"
+          "ready_delta": "Ready threshold below target temperature",
+          "dose_g": "Coffee dose",
+          "grind_step": "One step on your grinder",
+          "finer_is_smaller": "Smaller numbers grind finer"
         },
         "data_description": {
           "pause_minutes": "How long Home Assistant stays disconnected after the release switch is turned on.",
           "min_shot_seconds": "Shorter pump runs (e.g. flushing) are not counted as a shot.",
-          "ready_delta": "The machine counts as ready when the heater is at most this far below the target temperature."
+          "ready_delta": "The machine counts as ready when the heater is at most this far below the target temperature.",
+          "dose_g": "How much coffee you put in the basket. The brew ratio is calculated from it.",
+          "grind_step": "How far you turn the grinder for one small step, e.g. 1 if it clicks or 0.25 on a stepless scale.",
+          "finer_is_smaller": "True for most grinders. Turn it off if yours grinds finer at larger numbers."
         }
       }
     }
@@ -45,6 +51,11 @@
         "name": "Ready"
       }
     },
+    "button": {
+      "new_beans": {
+        "name": "New beans"
+      }
+    },
     "event": {
       "shot": {
         "name": "Shot",
@@ -54,6 +65,42 @@
               "shot_finished": "Shot finished"
             }
           }
+        }
+      }
+    },
+    "number": {
+      "grind": {
+        "name": "Grind setting"
+      }
+    },
+    "select": {
+      "taste": {
+        "name": "Taste",
+        "state": {
+          "unrated": "Not rated yet",
+          "good": "Good",
+          "sour": "Too sour",
+          "bitter": "Too bitter",
+          "burnt": "Burnt",
+          "sour_and_bitter": "Sour and bitter",
+          "sour_and_watery": "Sour and watery",
+          "watery": "Watery, too weak",
+          "strong": "Too strong",
+          "dry": "Dry, astringent",
+          "salty": "Salty",
+          "flat": "Flat"
+        }
+      },
+      "beans": {
+        "name": "Beans"
+      },
+      "roast": {
+        "name": "Roast",
+        "state": {
+          "unspecified": "Not specified",
+          "light": "Light",
+          "medium": "Medium",
+          "dark": "Dark"
         }
       }
     },
@@ -99,17 +146,33 @@
       },
       "shot_count": {
         "name": "Shots"
+      },
+      "advice": {
+        "name": "Suggestion",
+        "state_attributes": {
+          "text": {
+            "name": "Details"
+          }
+        }
       }
     },
     "switch": {
       "app_pause": {
         "name": "Release for Roxy app"
       }
+    },
+    "text": {
+      "beans_name": {
+        "name": "Name of the beans"
+      }
     }
   },
   "exceptions": {
     "no_connectable_adapter": {
       "message": "No Bluetooth adapter or proxy that can connect is available."
+    },
+    "beans_name_taken": {
+      "message": "There are already beans called “{name}”."
     }
   }
 }

@@ -7,6 +7,7 @@ from collections import deque
 from collections.abc import Callable
 import dataclasses
 from datetime import datetime, timedelta
+from enum import IntEnum
 import logging
 import time
 
@@ -24,7 +25,9 @@ from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
+from .barista import Barista
 from .const import (
+    ADVERTISEMENT_POLL_S,
     CONF_MIN_SHOT_SECONDS,
     CONF_PAUSE_MINUTES,
     CONF_READY_DELTA,
@@ -39,6 +42,7 @@ from .const import (
     RECONNECT_MAX_S,
     RECONNECT_MIN_S,
     SHOT_UUID,
+    SILENCE_S,
     TEMP_UUID,
     WAIT_FOR_ADVERTISEMENT_S,
 )
@@ -50,6 +54,18 @@ _LOGGER = logging.getLogger(__name__)
 _CONNECTION_ERRORS = (*BLEAK_RETRY_EXCEPTIONS, OSError)
 
 ShotListener = Callable[[ShotResult, datetime], None]
+
+
+class ShotOrder(IntEnum):
+    """Reihenfolge, in der die Entitäten einen neuen Bezug schreiben.
+
+    HA startet Automationen schon beim Schreiben des auslösenden Zustands. Worauf sie
+    auslösen, kommt deshalb zuletzt: Dann stimmen alle anderen Werte bereits.
+    """
+
+    RESULT = 0
+    LAST_SHOT = 1
+    EVENT = 2
 
 
 class RoxyCoordinator:
@@ -65,10 +81,14 @@ class RoxyCoordinator:
         self.ready: bool | None = None  # Heizer auf Temperatur
         self.last_shot: ShotResult | None = None
         self.last_shot_at: datetime | None = None
-        self.raw_messages: deque[str] = deque(maxlen=30)  # für die Diagnose
+        # Rohdaten für die Diagnose: die letzten Nachrichten und die letzten Pumpenläufe
+        self.raw_messages: deque[str] = deque(maxlen=30)
+        self.raw_shots: deque[str] = deque(maxlen=1000)
 
         self._listeners: list[CALLBACK_TYPE] = []
-        self._shot_listeners: list[ShotListener] = []
+        self._shot_listeners: list[tuple[ShotOrder, ShotListener]] = []
+        self.barista = Barista(hass, entry)
+        self.async_add_shot_listener(self.barista.async_add_shot)  # vor allen Entitäten
         self._task: asyncio.Task | None = None
         self._stopping = False
         self._advertised = asyncio.Event()
@@ -76,6 +96,9 @@ class RoxyCoordinator:
         self._resume.set()
         self._session_end = asyncio.Event()
         self._client: BleakClientWithServiceCache | None = None
+        self._connecting: asyncio.Task[BleakClientWithServiceCache] | None = None
+        self._last_data = 0.0  # time.monotonic()
+        self._heard = True  # Kamen Daten, seit zuletzt eine stille Verbindung erneuert wurde?
         # Beendeter oder abgebrochener Bezug, der noch nicht gewertet ist
         self._pending_shot: ShotResult | None = None
         self._pending_at: datetime | None = None
@@ -115,10 +138,14 @@ class RoxyCoordinator:
         return lambda: self._listeners.remove(update_callback)
 
     @callback
-    def async_add_shot_listener(self, shot_callback: ShotListener) -> CALLBACK_TYPE:
+    def async_add_shot_listener(
+        self, shot_callback: ShotListener, order: ShotOrder = ShotOrder.RESULT
+    ) -> CALLBACK_TYPE:
         """Wird einmal pro abgeschlossenem Bezug aufgerufen."""
-        self._shot_listeners.append(shot_callback)
-        return lambda: self._shot_listeners.remove(shot_callback)
+        listener = (order, shot_callback)
+        self._shot_listeners.append(listener)
+        self._shot_listeners.sort(key=lambda item: item[0])
+        return lambda: self._shot_listeners.remove(listener)
 
     @callback
     def _async_update_listeners(self) -> None:
@@ -127,10 +154,11 @@ class RoxyCoordinator:
 
     @callback
     def async_options_updated(self) -> None:
-        """Optionen werden direkt gelesen; nur "bereit" muss neu bewertet werden."""
+        """Optionen werden direkt gelesen; "bereit" und der Rat müssen neu bewertet werden."""
         self.ready = None
         self._update_ready()
         self._async_update_listeners()
+        self.barista.async_update_listeners()
 
     # ------------------------------------------------------------------ Start/Stopp
 
@@ -155,11 +183,6 @@ class RoxyCoordinator:
         if self._resume_unsub is not None:
             self._resume_unsub()
             self._resume_unsub = None
-        self._session_end.set()
-        self._resume.set()
-        self._advertised.set()
-        if self._client is not None:
-            await self._async_disconnect(self._client)
         if self._task is not None:
             self._task.cancel()
             try:
@@ -184,6 +207,8 @@ class RoxyCoordinator:
         self.paused_until = dt_util.utcnow() + timedelta(minutes=minutes)
         self._resume.clear()
         self._session_end.set()
+        if self._connecting is not None:
+            self._connecting.cancel()
         if self._resume_unsub is not None:
             self._resume_unsub()
         self._resume_unsub = async_call_later(
@@ -214,6 +239,11 @@ class RoxyCoordinator:
         return bluetooth.async_ble_device_from_address(
             self.hass, self.address, connectable=True
         )
+
+    def _advertised_since(self, start: float) -> bool:
+        """Hat sich die Maschine seit `start` (time.monotonic()) zum Verbinden angeboten?"""
+        info = bluetooth.async_last_service_info(self.hass, self.address, connectable=True)
+        return info is not None and info.time > start
 
     async def _async_run(self) -> None:
         backoff = RECONNECT_MIN_S
@@ -248,64 +278,121 @@ class RoxyCoordinator:
                     backoff,
                     exc_info=not expected,
                 )
-                await asyncio.sleep(backoff)
+                await self._async_wait_for_retry(backoff)
                 backoff = min(backoff * 2, RECONNECT_MAX_S)
 
+    async def _async_wait_for_retry(self, delay: float) -> None:
+        """Bis zum nächsten Versuch warten, aber nur, bis die Maschine wieder sendet."""
+        start = time.monotonic()
+        await asyncio.sleep(RECONNECT_MIN_S)
+        while time.monotonic() - start < delay and not self._advertised_since(start):
+            await asyncio.sleep(ADVERTISEMENT_POLL_S)
+
     @staticmethod
-    async def _async_disconnect(client: BleakClientWithServiceCache) -> None:
-        if not client.is_connected:
-            return
+    async def _async_disconnect(client: BleakClientWithServiceCache, clear_cache: bool) -> None:
+        """Verbindung freigeben, auch wenn sie schon abgebrochen ist.
+
+        Unter Linux beendet erst das die Anmeldung für Nachrichten. Bliebe sie bestehen, käme
+        nach dem nächsten Verbinden jede Nachricht einmal mehr an.
+        """
         try:
             await client.disconnect()
         except _CONNECTION_ERRORS as err:
             _LOGGER.debug("Roxy: Trennen fehlgeschlagen (%r)", err)
+        if clear_cache:
+            await client.clear_cache()  # erst jetzt: Es löscht das Gerät in BlueZ.
 
     async def _async_session(self, device: BLEDevice) -> None:
         def _on_disconnect(_client: BleakClientWithServiceCache) -> None:
             self._session_end.set()
 
-        client = await establish_connection(
-            BleakClientWithServiceCache,
-            device,
-            DEVICE_NAME,
-            disconnected_callback=_on_disconnect,
-            ble_device_callback=lambda: self._ble_device() or device,
+        def _on_notify(_sender: object, data: bytearray) -> None:
+            if self._client is client:  # Beim Trennen kommen noch Nachzügler.
+                self._last_data = time.monotonic()
+                self._heard = True
+                self._async_handle_message(decode(data))
+
+        # Eigene Task, damit „Für Roxy-App freigeben“ auch einen laufenden Versuch abbrechen kann.
+        self._connecting = self.hass.async_create_background_task(
+            establish_connection(
+                BleakClientWithServiceCache,
+                device,
+                DEVICE_NAME,
+                disconnected_callback=_on_disconnect,
+                ble_device_callback=lambda: self._ble_device() or device,
+            ),
+            f"roxy connect {self.address}",
         )
+        try:
+            client = await self._connecting
+        except asyncio.CancelledError:
+            if asyncio.current_task().cancelling():
+                raise  # die Integration wird entladen
+            return
+        finally:
+            self._connecting = None
         self._client = client
         # Fehlversuche in establish_connection können das Ende schon gemeldet haben.
         self._session_end.clear()
+        clear_cache = False
         try:
             if self._stopping or self.paused or not client.is_connected:
                 return
             try:
-                await client.start_notify(SHOT_UUID, self._on_notify)
-                await client.start_notify(TEMP_UUID, self._on_notify)
+                await client.start_notify(SHOT_UUID, _on_notify)
+                await client.start_notify(TEMP_UUID, _on_notify)
             except BleakError:
-                # Veralteter Service-Cache (z. B. nach Firmware-Update der Maschine)
-                await client.clear_cache()
+                clear_cache = True  # vielleicht veraltet, z. B. nach Firmware-Update der Maschine
                 raise
             _LOGGER.info("Roxy verbunden (%s)", self.address)
-            self._set_connected(True)
-            await self._session_end.wait()
+            self.connected = True
+            self._async_update_listeners()
+            await self._async_wait_for_session_end()
         finally:
-            self._set_connected(False)
             self._client = None
-            await self._async_disconnect(client)
+            self._async_session_ended()
+            # Eigene Task: Das Entladen darf das Trennen nicht abbrechen, HA wartet darauf.
+            await asyncio.shield(
+                self.entry.async_create_task(
+                    self.hass, self._async_disconnect(client, clear_cache), "roxy disconnect"
+                )
+            )
             _LOGGER.info("Roxy getrennt")
 
+    async def _async_wait_for_session_end(self) -> None:
+        """Warten, bis die Verbindung endet.
+
+        Die Meldung darüber kann verloren gehen (Absturz des Bluetooth-Dienstes, älterer Proxy).
+        Dann kommen keine Daten mehr, und die Maschine bietet sich wieder zum Verbinden an.
+        Schweigen allein genügt nicht: Vielleicht ist sie nur im Standby.
+        """
+        self._last_data = time.monotonic()
+        while not self._session_end.is_set():
+            try:
+                async with asyncio.timeout(SILENCE_S):
+                    await self._session_end.wait()
+            except TimeoutError:
+                last = self._last_data
+                if (
+                    self._heard
+                    and time.monotonic() - last >= SILENCE_S
+                    and self._advertised_since(last)
+                ):
+                    _LOGGER.info("Roxy: Verbindung unbemerkt abgebrochen, wird erneuert")
+                    self._heard = False  # bleibt es still, nicht im Kreis erneuern
+                    return
+
     @callback
-    def _set_connected(self, connected: bool) -> None:
-        if self.connected == connected:
-            return
-        self.connected = connected
-        if not connected:
-            if self._pending_shot is not None and self._pending_shot.complete:
-                self._async_finalize_shot()  # das Endgewicht kommt nicht mehr
-            interrupted = self.parser.reset_live()
-            if interrupted is not None and not self._stopping:
-                self._async_hold_shot(interrupted, INTERRUPTED_GRACE_S, dt_util.utcnow())
-            self._last_idle_update = None
-            self._update_ready()
+    def _async_session_ended(self) -> None:
+        """Aufräumen, auch wenn beim Anmelden schon Daten kamen und es dann scheiterte."""
+        self.connected = False
+        if self._pending_shot is not None and self._pending_shot.complete:
+            self._async_finalize_shot()  # das Endgewicht kommt nicht mehr
+        interrupted = self.parser.reset_live()
+        if interrupted is not None and not self._stopping:
+            self._async_hold_shot(interrupted, INTERRUPTED_GRACE_S, dt_util.utcnow())
+        self._last_idle_update = None
+        self._update_ready()
         self._async_update_listeners()
 
     def _update_ready(self) -> bool:
@@ -326,13 +413,12 @@ class RoxyCoordinator:
 
     # ------------------------------------------------------------------ Daten
 
-    def _on_notify(self, _sender: object, data: bytearray) -> None:
-        self._async_handle_message(decode(data))
-
     @callback
     def _async_handle_message(self, msg: str) -> None:
         """Eine Textnachricht verarbeiten (auch für Tests und Wiedergabe)."""
         self.raw_messages.append(msg)
+        if msg.startswith("SHOT:"):
+            self.raw_shots.append(msg)
         flags = self.parser.feed(msg)
 
         if flags & Update.INVALID:
@@ -385,7 +471,6 @@ class RoxyCoordinator:
             self._finalize_unsub = None
         shot, at = self._pending_shot, self._pending_at
         self._pending_shot = self._pending_at = None
-        self.parser.interrupted = None
         return shot, at
 
     @callback
@@ -402,10 +487,14 @@ class RoxyCoordinator:
         if shot.duration_s < self.min_shot_seconds:
             _LOGGER.debug("Roxy: Bezug %.1f s zu kurz, wird nicht gezählt", shot.duration_s)
             return
+        if not shot.is_coffee:
+            _LOGGER.debug("Roxy: Spülen oder Heißwasser, wird nicht gezählt: %s", shot.summary())
+            return
+        self.parser.interrupted = None  # gewertet: Was danach kommt, ist ein neuer Bezug.
         shot = dataclasses.replace(shot, samples=list(shot.samples))  # entkoppeln
         self.last_shot = shot
         self.last_shot_at = at or dt_util.utcnow()
         _LOGGER.debug("Roxy: Bezug fertig %s", shot.summary())
-        for shot_callback in list(self._shot_listeners):
+        for _, shot_callback in list(self._shot_listeners):
             shot_callback(shot, self.last_shot_at)
         self._async_update_listeners()

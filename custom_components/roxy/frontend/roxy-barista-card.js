@@ -1,0 +1,1344 @@
+/**
+ * Barista-Karte der Roxy: Kurve, Bewertung, Rat, Bohnen und Verlauf.
+ *
+ * Reines JavaScript ohne Bibliotheken und ohne Build. Daten kommen über das Abo „roxy/subscribe“
+ * (siehe websocket.py); alle Texte des Barista liefert die Integration fertig formuliert.
+ */
+
+const TEXTS = {
+  de: {
+    off: "Aus",
+    paused: "Für die Roxy-App freigegeben",
+    brewing: "Bezug läuft",
+    ready: "Bereit",
+    heating: "Heizt auf",
+    connected: "Verbunden",
+    notReady: "Die Roxy ist in Home Assistant gerade nicht bereit.",
+    beans: "Bohnen in der Mühle",
+    newBeans: "Neue Bohnen",
+    editBeans: "Bohnen bearbeiten",
+    name: "Name",
+    namePlaceholder: "zum Beispiel Brasil Santos",
+    save: "Speichern",
+    cancel: "Abbrechen",
+    remove: "Löschen",
+    removeBeans: (n) =>
+      n === 0 ? "Wirklich löschen?" : n === 1 ? "Mit 1 Bezug löschen?" : `Mit ${n} Bezügen löschen?`,
+    removeShot: "Bezug löschen",
+    really: "Wirklich löschen?",
+    grind: "Mahlgrad",
+    grindUp: "Mahlgrad erhöhen",
+    grindDown: "Mahlgrad verringern",
+    shots: (n) => (n === 1 ? "1 Bezug" : `${n} Bezüge`),
+    noShot: "Noch kein Bezug. Sobald die Maschine Kaffee macht, erscheint hier die Kurve.",
+    lastShot: "Letzter Bezug",
+    earlierShot: "Früherer Bezug",
+    backToLast: "Zum letzten Bezug",
+    incomplete: "Unvollständig, die Verbindung war unterbrochen.",
+    time: "Zeit",
+    cup: "Tasse",
+    ratio: "Verhältnis",
+    pressure: "Druck",
+    flow: "Fluss",
+    dose: "Sieb",
+    template: "Vorlage",
+    thisShot: "Dieser Bezug",
+    lastGood: "Letzter guter",
+    good: "gut",
+    target: "Ziel",
+    chart: "Kurve des Bezugs. Mit den Pfeiltasten Werte ablesen.",
+    table: "Messwerte als Tabelle",
+    howWasIt: "Wie hat er geschmeckt?",
+    howMuch: "Wie sehr stört es?",
+    mild: "Etwas",
+    normal: "Normal",
+    strong: "Sehr",
+    barista: "Barista",
+    next: "Für den nächsten Bezug",
+    onThisShot: "Zu diesem Bezug",
+    history: "Verlauf",
+    all: "Alle",
+    theseBeans: "Diese Bohnen",
+    more: "Mehr anzeigen",
+    unrated: "Nicht bewertet",
+    today: "Heute",
+    yesterday: "Gestern",
+    moveShot: "Bohnen dieses Bezugs",
+    nameTaken: "Diesen Namen gibt es schon.",
+    failed: "Das hat nicht geklappt.",
+    menu: "Menü öffnen",
+  },
+  en: {
+    off: "Off",
+    paused: "Released for the Roxy app",
+    brewing: "Brewing",
+    ready: "Ready",
+    heating: "Heating up",
+    connected: "Connected",
+    notReady: "The Roxy is not ready in Home Assistant right now.",
+    beans: "Beans in the grinder",
+    newBeans: "New beans",
+    editBeans: "Edit beans",
+    name: "Name",
+    namePlaceholder: "for example Brasil Santos",
+    save: "Save",
+    cancel: "Cancel",
+    remove: "Delete",
+    removeBeans: (n) =>
+      n === 0 ? "Really delete?" : n === 1 ? "Delete with 1 shot?" : `Delete with ${n} shots?`,
+    removeShot: "Delete shot",
+    really: "Really delete?",
+    grind: "Grind",
+    grindUp: "Increase grind setting",
+    grindDown: "Decrease grind setting",
+    shots: (n) => (n === 1 ? "1 shot" : `${n} shots`),
+    noShot: "No shot yet. The curve appears here as soon as the machine makes coffee.",
+    lastShot: "Last shot",
+    earlierShot: "Earlier shot",
+    backToLast: "Back to the last shot",
+    incomplete: "Incomplete, the connection was interrupted.",
+    time: "Time",
+    cup: "Cup",
+    ratio: "Ratio",
+    pressure: "Pressure",
+    flow: "Flow",
+    dose: "Dose",
+    template: "Reference",
+    thisShot: "This shot",
+    lastGood: "Last good",
+    good: "good",
+    target: "Target",
+    chart: "Shot curve. Use the arrow keys to read values.",
+    table: "Readings as a table",
+    howWasIt: "How did it taste?",
+    howMuch: "How much does it bother you?",
+    mild: "A bit",
+    normal: "Normal",
+    strong: "A lot",
+    barista: "Barista",
+    next: "For the next shot",
+    onThisShot: "About this shot",
+    history: "History",
+    all: "All",
+    theseBeans: "These beans",
+    more: "Show more",
+    unrated: "Not rated",
+    today: "Today",
+    yesterday: "Yesterday",
+    moveShot: "Beans of this shot",
+    nameTaken: "This name already exists.",
+    failed: "That did not work.",
+    menu: "Open menu",
+  },
+};
+
+const TASTES = [
+  "good", "sour", "bitter", "burnt", "watery", "strong",
+  "sour_and_bitter", "sour_and_watery", "dry", "salty", "flat",
+];
+const ROASTS = ["light", "medium", "dark"];
+const HISTORY_ROWS = 8;
+const RETRY_MS = 5000;
+const FINISH_MS = 10000; // so lange bleibt die Live-Kurve stehen, bis der Bezug gewertet ist
+const SVG = "http://www.w3.org/2000/svg";
+
+const ICONS = {
+  cup: "M2,21H20V19H2M20,8H18V5H20M20,3H4V13A4,4 0 0,0 8,17H14A4,4 0 0,0 18,13V10H20A2,2 0 0,0 22,8V5C22,3.89 21.1,3 20,3Z",
+  menu: "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z",
+  plus: "M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z",
+  minus: "M19,13H5V11H19V13Z",
+  edit: "M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z",
+};
+
+/** DOM-Element bauen. Text landet immer als Textknoten, nie als HTML. */
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (key === "value") node.value = value;
+    else node.setAttribute(key, value === true ? "" : value);
+  }
+  node.append(...children.flat().filter((child) => child !== null && child !== undefined && child !== false));
+  return node;
+}
+
+function svg(tag, attributes = {}, text) {
+  const node = document.createElementNS(SVG, tag);
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function icon(name) {
+  const node = svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", class: "icon" });
+  node.append(svg("path", { d: ICONS[name] }));
+  return node;
+}
+
+/** Obergrenze der Achse und glatte Teilstriche. */
+function scaleFor(max, candidates) {
+  const [top, step] = candidates.find(([limit]) => max <= limit) ?? [];
+  if (top !== undefined) return { top, step };
+  const wide = Math.ceil(max / 50) * 50;
+  return { top: wide, step: wide / 2 };
+}
+
+/** Index des Messpunkts, der dem Zeitpunkt am nächsten liegt. */
+function nearest(times, t) {
+  let best = 0;
+  for (let i = 1; i < times.length; i++) {
+    if (Math.abs(times[i] - t) < Math.abs(times[best] - t)) best = i;
+  }
+  return best;
+}
+
+class RoxyBaristaCard extends HTMLElement {
+  constructor() {
+    super();
+    this._config = {};
+    this._selected = null; // null: immer der neueste Bezug
+    this._details = new Map(); // Kurve und Rat je Bezug
+    this._live = null;
+    this._draft = null; // Bohnen, die gerade angelegt oder bearbeitet werden
+    this._confirming = null; // was ein zweiter Klick löscht
+    this._onlyCurrent = false;
+    this._rows = HISTORY_ROWS;
+    this._grind = null; // eingestellt, aber von der Integration noch nicht bestätigt
+    this._grinding = 0;
+    this._width = 0;
+    this._pressed = false; // ein Knopf ist gerade gedrückt
+    this._waiting = false;
+    this._onReady = () => this._reconnect();
+    this._onRelease = () => {
+      // Der Klick kommt erst nach dem Loslassen.
+      if (this._pressed) this._releasing = setTimeout(() => this._release());
+    };
+  }
+
+  static getStubConfig() {
+    return {};
+  }
+
+  setConfig(config) {
+    const changed = this._config.entry_id !== config.entry_id;
+    this._config = config;
+    if (changed && this._hass) this._reconnect();
+  }
+
+  getCardSize() {
+    return 14;
+  }
+
+  getGridOptions() {
+    return { columns: 12, min_columns: 6 };
+  }
+
+  set hass(hass) {
+    const before = this._hass;
+    this._hass = hass;
+    this.toggleAttribute("dark", Boolean(hass.themes?.darkMode));
+    const language = hass.locale?.language ?? hass.language ?? "en";
+    if (language !== this._language) {
+      this._language = language;
+      this._t = TEXTS[language.split("-")[0]] ?? TEXTS.en;
+      this._reconnect();
+    } else if (before?.connection !== hass.connection) {
+      this._reconnect();
+    }
+  }
+
+  connectedCallback() {
+    if (!this.shadowRoot) this._build();
+    this._resize = new ResizeObserver(([entry]) => {
+      const width = Math.round(entry.contentRect.width);
+      if (width && width !== this._width) {
+        this._width = width;
+        this._renderShot();
+      }
+    });
+    this._resize.observe(this._sections.shot);
+    window.addEventListener("pointerup", this._onRelease, true);
+    window.addEventListener("pointercancel", this._onRelease, true);
+    if (this._hass) this._reconnect();
+  }
+
+  disconnectedCallback() {
+    this._resize?.disconnect();
+    window.removeEventListener("pointerup", this._onRelease, true);
+    window.removeEventListener("pointercancel", this._onRelease, true);
+    this._pressed = false;
+    this._close();
+  }
+
+  // ------------------------------------------------------------------ Verbindung
+
+  _reconnect() {
+    this._close();
+    if (this.isConnected) this._open();
+  }
+
+  _close() {
+    this._session = null;
+    clearTimeout(this._retry);
+    clearTimeout(this._finish);
+    this._connection?.removeEventListener("ready", this._onReady);
+    this._connection = null;
+    this._unsubscribe?.();
+    this._unsubscribe = null;
+    this._live = null;
+  }
+
+  async _open() {
+    const session = (this._session = {});
+    const connection = (this._connection = this._hass.connection);
+    // Nach einem Neustart von HA selbst neu anmelden: Die Integration lädt oft erst später.
+    connection.addEventListener("ready", this._onReady);
+    try {
+      const unsubscribe = await connection.subscribeMessage(
+        (event) => session === this._session && this._receive(event),
+        {
+          type: "roxy/subscribe",
+          language: this._language,
+          ...(this._config.entry_id ? { entry_id: this._config.entry_id } : {}),
+        },
+        { resubscribe: false },
+      );
+      const leave = () => Promise.resolve(unsubscribe()).catch(() => {}); // vielleicht schon weg
+      if (session === this._session) this._unsubscribe = leave;
+      else leave();
+    } catch {
+      if (session !== this._session) return;
+      this._receive({ type: "not_ready" });
+      this._retry = setTimeout(() => this._reconnect(), RETRY_MS);
+    }
+  }
+
+  _receive(event) {
+    if (event.type === "not_ready") {
+      this._barista = this._machine = this._live = null;
+      this._render();
+    } else if (event.type === "machine") {
+      const brewing = this._machine?.brewing;
+      this._machine = event;
+      if (brewing && !event.brewing) {
+        this._finish = setTimeout(() => {
+          this._live = null; // gespült, zählt nicht als Bezug
+          this._render();
+        }, FINISH_MS);
+      }
+      this._renderHeader();
+    } else if (event.type === "live") {
+      this._takeLive(event);
+    } else if (event.type === "barista") {
+      this._takeBarista(event);
+    }
+  }
+
+  _takeLive(event) {
+    if (event.reset || !this._live) {
+      clearTimeout(this._finish);
+      this._selected = null;
+      this._live = { curve: { time_s: [], pressure: [], flow: [], weight: [] } };
+    }
+    this._live.target = event.target;
+    for (const [key, values] of Object.entries(event.curve)) this._live.curve[key].push(...values);
+    if (event.reset) this._render();
+    else this._renderShot();
+  }
+
+  _takeBarista(event) {
+    const newest = this._barista?.shots[0]?.id;
+    const other = this._barista && this._barista.entry_id !== event.entry_id;
+    this._barista = event;
+    if (other) this._details.clear();
+    if (this._live && event.shots[0]?.id !== newest) {
+      clearTimeout(this._finish);
+      this._live = null;
+    }
+    if (!event.shots.some((shot) => shot.id === this._selected)) this._selected = null;
+    // Jede Änderung kann den Rat ändern, die Kurven bleiben gleich.
+    for (const details of this._details.values()) details.stale = true;
+    this._renderSoon();
+  }
+
+  /** Kurve und Rat eines Bezugs; fehlen sie noch, werden sie geholt. */
+  _detail(shot) {
+    if (!shot) return null;
+    const known = this._details.get(shot.id);
+    if (!known || known.stale) this._fetch(shot.id);
+    return known?.curve ? known : null;
+  }
+
+  async _fetch(id) {
+    const known = this._details.get(id) ?? {};
+    this._details.set(id, { ...known, stale: false });
+    try {
+      const details = await this._send("shot", { shot: id, language: this._language });
+      this._details.set(id, details);
+      this._renderShot();
+      this._renderAdvice();
+    } catch {
+      this._details.delete(id); // inzwischen gelöscht oder Verbindung weg
+    }
+  }
+
+  _send(command, data = {}) {
+    return this._hass.connection.sendMessagePromise({
+      type: `roxy/${command}`,
+      entry_id: this._barista.entry_id,
+      ...data,
+    });
+  }
+
+  /** Befehl schicken. Das Ergebnis kommt über das Abo zurück. */
+  async _do(command, data) {
+    try {
+      await this._send(command, data);
+      return true;
+    } catch (error) {
+      const message = error?.code === "name_taken" ? this._t.nameTaken : this._t.failed;
+      this.dispatchEvent(
+        new CustomEvent("hass-notification", { detail: { message }, bubbles: true, composed: true }),
+      );
+      return false;
+    }
+  }
+
+  // ------------------------------------------------------------------ Hilfen
+
+  get _shot() {
+    const shots = this._barista?.shots ?? [];
+    return shots.find((shot) => shot.id === this._selected) ?? shots[0] ?? null;
+  }
+
+  get _current() {
+    return this._beans(this._barista.current);
+  }
+
+  _beans(id) {
+    return this._barista.beans.find((beans) => beans.id === id);
+  }
+
+  _number(value, digits = 1) {
+    return value.toLocaleString(this._language, { maximumFractionDigits: digits });
+  }
+
+  _taste(taste) {
+    return this._hass.localize(`component.roxy.entity.select.taste.state.${taste}`) || taste;
+  }
+
+  _roast(roast) {
+    return this._hass.localize(`component.roxy.entity.select.roast.state.${roast}`) || roast;
+  }
+
+  _when(iso, short = false) {
+    const at = new Date(iso);
+    const time = at.toLocaleTimeString(this._language, { hour: "2-digit", minute: "2-digit" });
+    const midnight = new Date();
+    midnight.setHours(0, 0, 0, 0);
+    const yesterday = new Date(midnight);
+    yesterday.setDate(yesterday.getDate() - 1);
+    let day;
+    if (at >= midnight) day = this._t.today;
+    else if (at >= yesterday) day = this._t.yesterday;
+    else day = at.toLocaleDateString(this._language, { day: "numeric", month: "numeric" });
+    return short ? day : `${day}, ${time}`;
+  }
+
+  /** Inhalt eines Abschnitts tauschen, ohne dass Fokus oder Eingabe verloren gehen. */
+  _swap(name, ...children) {
+    const section = this._sections[name];
+    const active = this.shadowRoot.activeElement;
+    const key = section.contains(active) ? active.dataset.key : undefined;
+    const typed = active?.tagName === "INPUT" ? active.value : undefined;
+    section.replaceChildren(...children.flat().filter(Boolean));
+    section.hidden = section.childElementCount === 0;
+    if (key === undefined) return;
+    const again = section.querySelector(`[data-key="${CSS.escape(key)}"]`);
+    if (!again) return;
+    if (typed !== undefined) again.value = typed;
+    again.focus({ preventScroll: true });
+  }
+
+  _button(label, onclick, props = {}, ...children) {
+    return el(
+      "button",
+      { type: "button", onclick, "data-key": props.key ?? label, ...props, key: undefined },
+      ...(children.length ? children : [label]),
+    );
+  }
+
+  /** Erst der zweite Klick löscht. */
+  _deleteButton(key, label, question, action) {
+    const asking = this._confirming === key;
+    return this._button(
+      asking ? question : label,
+      () => {
+        this._confirming = asking ? null : key;
+        if (asking) action();
+        else this._render();
+      },
+      { class: asking ? "danger" : "quiet", key },
+    );
+  }
+
+  // ------------------------------------------------------------------ Aufbau
+
+  _build() {
+    this.attachShadow({ mode: "open" });
+    const style = document.createElement("style");
+    style.textContent = STYLE;
+    this._sections = Object.fromEntries(
+      ["header", "beans", "advice", "rate", "shot", "history"].map((name) => [
+        name,
+        el(name === "header" ? "header" : "section", { class: name }),
+      ]),
+    );
+    const { header, beans, advice, rate, shot, history } = this._sections;
+    this.shadowRoot.addEventListener("pointerdown", (event) => {
+      clearTimeout(this._releasing);
+      this._pressed = Boolean(event.target.closest("button"));
+    });
+    this.shadowRoot.append(
+      style,
+      el(
+        "ha-card",
+        {},
+        header,
+        el(
+          "div",
+          { class: "body" },
+          el("div", { class: "column" }, beans, advice, rate, history),
+          el("div", { class: "column" }, shot),
+        ),
+      ),
+    );
+  }
+
+  /** Neu aufbauen, aber keinen Knopf unter dem Finger austauschen: Sein Klick ginge verloren. */
+  _renderSoon() {
+    if (this._pressed) this._waiting = true;
+    else this._render();
+  }
+
+  _release() {
+    this._pressed = false;
+    if (this._waiting) this._render();
+  }
+
+  _render() {
+    this._waiting = false;
+    if (!this.shadowRoot) return;
+    this._renderHeader();
+    this._renderBeans();
+    this._renderShot();
+    this._renderRate();
+    this._renderAdvice();
+    this._renderHistory();
+  }
+
+  _renderHeader() {
+    const machine = this._machine;
+    let state = "off";
+    let label = this._t.off;
+    if (machine?.paused) label = this._t.paused;
+    else if (machine?.connected) {
+      const degrees = machine.heater === null ? "" : ` · ${machine.heater} °C`;
+      if (machine.brewing) [state, label] = ["brewing", this._t.brewing];
+      else if (machine.ready) [state, label] = ["ready", this._t.ready + degrees];
+      else if (machine.heater !== null) [state, label] = ["heating", this._t.heating + degrees];
+      else [state, label] = ["heating", this._t.connected];
+    }
+    this._swap(
+      "header",
+      icon("cup"),
+      el("h2", {}, "Roxy"),
+      machine && el("span", { class: `status ${state}`, role: "status" }, label),
+    );
+  }
+
+  // ------------------------------------------------------------------ Bohnen und Mühle
+
+  _renderBeans() {
+    if (!this._barista) {
+      this._swap("beans", el("p", { class: "empty" }, this._t.notReady));
+      return;
+    }
+    const { beans, current, may_change: mayChange } = this._barista;
+    const chips = beans.map((b) =>
+      this._button(b.name, () => b.id !== current && this._do("beans/select", { beans: b.id }), {
+        class: "chip",
+        key: `beans-${b.id}`,
+        "aria-pressed": String(b.id === current),
+        disabled: !mayChange,
+      }, el("span", { class: `bean ${b.roast ?? ""}` }), b.name),
+    );
+    if (mayChange) {
+      chips.push(
+        this._button(this._t.newBeans, () => this._edit({ name: "", roast: null }), {
+          class: "chip add",
+          key: "beans-add",
+        }, icon("plus"), this._t.newBeans),
+      );
+    }
+    this._swap(
+      "beans",
+      el("h3", {}, this._t.beans),
+      el("div", { class: "chips" }, chips),
+      this._draft ? this._editor() : this._mill(mayChange),
+    );
+  }
+
+  _mill(mayChange) {
+    const { grind_step: step } = this._barista;
+    const grind = this._grind ?? this._barista.grind;
+    const beans = this._current;
+    const set = async (value) => {
+      if (!Number.isFinite(value) || value < 0 || value === grind) return;
+      // Sofort anzeigen, damit auch schnelle Klicks aufeinander aufbauen.
+      this._grind = Math.round(value * 100) / 100;
+      this._grinding++;
+      this._renderBeans();
+      await this._do("grind", { value: this._grind });
+      if (--this._grinding) return;
+      this._grind = null;
+      this._renderSoon();
+    };
+    const facts = [beans.roast && this._roast(beans.roast), this._t.shots(beans.shots)];
+    return el(
+      "div",
+      { class: "mill" },
+      el(
+        "div",
+        { class: "facts" },
+        el("span", {}, facts.filter(Boolean).join(" · ")),
+        mayChange &&
+          this._button(
+            this._t.editBeans,
+            () => this._edit({ id: beans.id, name: beans.named ? beans.name : "", roast: beans.roast }),
+            { class: "round", key: "beans-edit", "aria-label": this._t.editBeans, title: this._t.editBeans },
+            icon("edit"),
+          ),
+      ),
+      el(
+        "div",
+        { class: "stepper" },
+        el("label", { for: "grind" }, this._t.grind),
+        this._button("-", () => set(grind - step), {
+          class: "round", "aria-label": this._t.grindDown, disabled: !mayChange || grind === null,
+        }, icon("minus")),
+        el("input", {
+          id: "grind", type: "number", inputmode: "decimal", min: 0, max: 1000, step: "any",
+          value: grind ?? "", placeholder: "–", "data-key": "grind", disabled: !mayChange,
+          onchange: (event) => event.target.value !== "" && set(event.target.valueAsNumber),
+        }),
+        this._button("+", () => set(grind + step), {
+          class: "round", "aria-label": this._t.grindUp, disabled: !mayChange || grind === null,
+        }, icon("plus")),
+      ),
+    );
+  }
+
+  _edit(draft) {
+    this._draft = draft;
+    this._confirming = null;
+    this._renderBeans();
+    this._sections.beans.querySelector("#name")?.focus();
+  }
+
+  _editor() {
+    const draft = this._draft;
+    const known = this._beans(draft.id);
+    const close = () => {
+      this._draft = null;
+      this._confirming = null;
+      this._renderBeans();
+    };
+    const save = async (event) => {
+      event.preventDefault();
+      const { id, name, roast } = this._draft;
+      const done = id
+        ? await this._do("beans/update", { beans: id, name, roast })
+        : await this._do("beans/add", { name, roast });
+      if (done) close();
+    };
+    return el(
+      "form",
+      { class: "editor", onsubmit: save },
+      el("label", { for: "name" }, this._t.name),
+      el("input", {
+        id: "name", type: "text", maxlength: 40, autocomplete: "off", "data-key": "name",
+        placeholder: this._t.namePlaceholder, value: draft.name,
+        oninput: (event) => (draft.name = event.target.value),
+      }),
+      this._segments(
+        this._hass.localize("component.roxy.entity.select.roast.name") || "Roast",
+        [[null, this._roast("unspecified")], ...ROASTS.map((roast) => [roast, this._roast(roast)])],
+        draft.roast,
+        (roast) => {
+          draft.roast = roast;
+          this._renderBeans();
+        },
+      ),
+      el(
+        "div",
+        { class: "actions" },
+        el("button", { type: "submit", class: "primary", "data-key": "save" }, this._t.save),
+        this._button(this._t.cancel, close, { class: "quiet" }),
+        known &&
+          this._deleteButton("beans", this._t.remove, this._t.removeBeans(known.shots), () => {
+            close();
+            this._do("beans/delete", { beans: known.id });
+          }),
+      ),
+    );
+  }
+
+  _segments(label, options, chosen, choose) {
+    return el(
+      "div",
+      { class: "segments", role: "group", "aria-label": label },
+      options.map(([value, text]) =>
+        this._button(text, () => choose(value), {
+          key: `${label}-${value}`,
+          "aria-pressed": String(value === chosen),
+        }),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------ Bezug
+
+  _renderShot() {
+    if (!this._barista) {
+      this._swap("shot");
+      return;
+    }
+    if (this._live) {
+      this._renderLive();
+      return;
+    }
+    const shot = this._shot;
+    if (!shot) {
+      this._swap("shot", el("p", { class: "empty" }, this._t.noShot));
+      return;
+    }
+    const newest = shot.id === this._barista.shots[0].id;
+    const good = this._reference(shot.beans, shot.id);
+    const facts = [
+      this._beans(shot.beans).name,
+      shot.grind !== null && `${this._t.grind} ${this._number(shot.grind, 2)}`,
+      `${this._t.dose} ${this._number(shot.dose)} g`,
+      `${this._number(shot.temp)} °C`,
+    ];
+    const curve = this._detail(shot)?.curve;
+    this._swap(
+      "shot",
+      el(
+        "div",
+        { class: "title" },
+        el("h3", {}, newest ? this._t.lastShot : this._t.earlierShot),
+        el("span", { class: "when" }, this._when(shot.at)),
+        !newest && this._button(this._t.backToLast, () => this._select(null), { class: "quiet" }),
+      ),
+      el("p", { class: "facts" }, facts.filter(Boolean).join(" · ")),
+      !shot.complete && el("p", { class: "facts" }, this._t.incomplete),
+      this._tiles(
+        [this._t.time, `${this._number(shot.duration, 0)} s`, good && `${this._number(good.duration, 0)} s`],
+        [this._t.cup, `${this._number(shot.weight, 0)} g`, good && `${this._number(good.weight, 0)} g`],
+        [this._t.ratio, `1:${this._number(shot.ratio)}`, good && `1:${this._number(good.ratio)}`],
+        [this._t.pressure, `${this._number(shot.pressure)} bar`, good && `${this._number(good.pressure)} bar`],
+      ),
+      curve
+        ? this._chart({ curve, target: shot.target, range: shot.good_range, good, shot })
+        : el("div", { class: "chart loading" }),
+      curve && this._table(curve),
+      this._barista.may_change && this._shotActions(shot),
+    );
+  }
+
+  _renderLive() {
+    const { curve, target } = this._live;
+    const last = (key) => curve[key].at(-1) ?? 0;
+    const good = this._reference(this._barista.current);
+    this._swap(
+      "shot",
+      el(
+        "div",
+        { class: "title" },
+        el("h3", {}, this._t.brewing),
+        el("span", { class: "when" }, this._current.name),
+      ),
+      this._tiles(
+        [this._t.time, `${this._number(last("time_s"), 0)} s`, good && `${this._number(good.duration, 0)} s`],
+        [this._t.cup, `${this._number(last("weight"), 0)} g`, `${this._t.target} ${this._number(target, 0)} g`, true],
+        [this._t.flow, `${this._number(last("flow"))} ml/s`, null],
+        [this._t.pressure, `${this._number(last("pressure"))} bar`, good && `${this._number(good.pressure)} bar`],
+      ),
+      this._chart({ curve, target, range: good?.good_range, good, live: true }),
+    );
+  }
+
+  /** Der letzte gute Bezug mit diesen Bohnen als Vergleich. */
+  _reference(beansId, except) {
+    const id = this._beans(beansId).good;
+    return id === except ? undefined : this._barista.shots.find((shot) => shot.id === id);
+  }
+
+  _tiles(...tiles) {
+    return el(
+      "dl",
+      { class: "tiles" },
+      tiles.map(([label, value, reference, plain]) =>
+        el(
+          "div",
+          {},
+          el("dt", {}, label),
+          el("dd", {}, value),
+          el("dd", { class: "reference" }, reference ? (plain ? reference : `${this._t.template} ${reference}`) : " "),
+        ),
+      ),
+    );
+  }
+
+  _shotActions(shot) {
+    return el(
+      "div",
+      { class: "actions" },
+      this._barista.beans.length > 1 &&
+        el(
+          "select",
+          {
+            "aria-label": this._t.moveShot,
+            title: this._t.moveShot,
+            "data-key": "move",
+            onchange: (event) => this._do("shot/move", { shot: shot.id, beans: Number(event.target.value) }),
+          },
+          this._barista.beans.map((beans) =>
+            el("option", { value: beans.id, selected: beans.id === shot.beans }, beans.name),
+          ),
+        ),
+      this._deleteButton(`shot-${shot.id}`, this._t.removeShot, this._t.really, () =>
+        this._do("shot/delete", { shot: shot.id }),
+      ),
+    );
+  }
+
+  _table(curve) {
+    const rows = [];
+    let next = 0;
+    curve.time_s.forEach((time, i) => {
+      if (time < next && i < curve.time_s.length - 1) return;
+      next = time + 2;
+      rows.push(
+        el(
+          "tr",
+          {},
+          [time, curve.pressure[i], curve.flow[i], curve.weight[i]].map((value) =>
+            el("td", {}, value.toLocaleString(this._language, { minimumFractionDigits: 1, maximumFractionDigits: 1 })),
+          ),
+        ),
+      );
+    });
+    const heads = ["s", `${this._t.pressure} (bar)`, `${this._t.flow} (ml/s)`, `${this._t.cup} (g)`];
+    return el(
+      "details",
+      { open: this._tableOpen, ontoggle: (event) => (this._tableOpen = event.target.open) },
+      el("summary", { "data-key": "table" }, this._t.table),
+      el(
+        "table",
+        {},
+        el("thead", {}, el("tr", {}, heads.map((head) => el("th", { scope: "col" }, head)))),
+        el("tbody", {}, rows),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------ Kurve
+
+  /**
+   * Druck, Fluss und Gewicht untereinander mit gemeinsamer Zeitachse. Jede Größe hat ihre eigene
+   * Skala; zwei Achsen in einem Bild würden Zusammenhänge vortäuschen.
+   */
+  _chart({ curve, target, range, good, live }) {
+    const reference = good && this._detail(good)?.curve;
+    const width = Math.max(this._width, 220);
+    const left = 28;
+    const right = width - 6;
+    const end = (c) => c?.time_s.at(-1) ?? 0;
+    const longest = Math.max(end(curve), end(reference), live ? 30 : 10);
+    const step = [5, 10, 15, 30, 60, 120].find((s) => longest / s <= width / 60) ?? 300;
+    const x = (t) => left + (t / longest) * (right - left);
+    const most = (key) => Math.max(0, ...curve[key], ...(reference?.[key] ?? []));
+
+    const panels = [
+      {
+        key: "pressure", name: this._t.pressure, unit: "bar", height: 104,
+        scale: scaleFor(Math.max(most("pressure"), 9), [[9, 3], [12, 3], [15, 5]]),
+      },
+      {
+        key: "flow", name: this._t.flow, unit: "ml/s", height: 64,
+        scale: scaleFor(most("flow"), [[2, 1], [4, 2], [6, 3], [10, 5]]),
+      },
+      {
+        key: "weight", name: this._t.cup, unit: "g", height: 80,
+        scale: scaleFor(Math.max(most("weight"), target), [[20, 10], [40, 20], [60, 20], [80, 40], [100, 50]]),
+      },
+    ];
+    let top = 0;
+    for (const panel of panels) {
+      panel.top = top + 24;
+      panel.bottom = panel.top + panel.height;
+      panel.y = (value) => panel.bottom - (Math.min(value, panel.scale.top) / panel.scale.top) * panel.height;
+      top = panel.bottom + 8;
+    }
+    const height = top + 14;
+
+    const root = svg("svg", {
+      viewBox: `0 0 ${width} ${height}`, width, height, tabindex: 0, role: "img",
+      "aria-label": this._t.chart, "data-key": "chart",
+    });
+    const line = (c, panel, name) => {
+      const points = c.time_s.map((t, i) => `${x(t).toFixed(1)},${panel.y(c[panel.key][i]).toFixed(1)}`);
+      return svg("polyline", { points: points.join(" "), class: name });
+    };
+    for (const panel of panels) {
+      if (range?.measure === panel.key) {
+        const from = panel.y(range.from);
+        const to = panel.y(range.to);
+        root.append(svg("rect", { x: left, y: to, width: right - left, height: from - to, class: "range" }));
+      }
+      for (let value = 0; value <= panel.scale.top; value += panel.scale.step) {
+        const y = panel.y(value);
+        root.append(
+          svg("line", { x1: left, x2: right, y1: y, y2: y, class: value ? "grid" : "axis" }),
+          svg("text", { x: left - 6, y: y + 4, class: "tick end" }, this._number(value)),
+        );
+      }
+      if (range?.measure === panel.key) {
+        const label = `${this._t.good} ${this._number(range.from)}–${this._number(range.to)}`;
+        root.append(svg("text", { x: right - 4, y: panel.y(range.to) + 13, class: "tick end" }, label));
+      }
+      if (panel.key === "weight" && target) {
+        const y = panel.y(target);
+        root.append(
+          svg("line", { x1: left, x2: right, y1: y, y2: y, class: "target" }),
+          svg("text", { x: left + 6, y: y - 5, class: "tick" }, `${this._t.target} ${this._number(target, 0)} g`),
+        );
+      }
+      if (reference) root.append(line(reference, panel, "good"));
+      root.append(line(curve, panel, "this"));
+      root.append(svg("text", { x: 0, y: panel.top - 9, class: "name" }, panel.name));
+      panel.readout = svg("text", { x: right, y: panel.top - 9, class: "readout" });
+      root.append(panel.readout);
+      panel.dot = svg("circle", { r: 4, class: "dot" });
+      root.append(panel.dot);
+    }
+    const bottom = panels.at(-1).bottom;
+    for (let t = 0; t <= longest; t += step) {
+      const anchor = t === 0 ? "" : x(t) > right - 14 ? " end" : " middle";
+      root.append(svg("text", { x: x(t), y: bottom + 16, class: `tick${anchor}` }, t ? `${t} s` : "0"));
+    }
+    const cursor = svg("line", { y1: panels[0].top, y2: bottom, class: "cursor" });
+    root.append(cursor);
+
+    // Ablesen: Der Zeiger sucht sich den nächsten Zeitpunkt, die Werte stehen über den Kurven.
+    const show = (index) => {
+      root.classList.toggle("reading", index !== null);
+      const i = index ?? curve.time_s.length - 1;
+      const t = curve.time_s[i] ?? 0;
+      cursor.setAttribute("x1", x(t));
+      cursor.setAttribute("x2", x(t));
+      for (const panel of panels) {
+        const value = curve[panel.key][i] ?? 0;
+        panel.dot.setAttribute("cx", x(t));
+        panel.dot.setAttribute("cy", panel.y(value));
+        let text = "";
+        if (index !== null) {
+          text = `${this._number(value)} ${panel.unit}`;
+          if (reference && t <= end(reference)) {
+            text += ` (${this._t.template} ${this._number(reference[panel.key][nearest(reference.time_s, t)])})`;
+          }
+          if (panel === panels[0]) text = `${this._number(t)} s: ${text}`;
+        } else if (!live) {
+          text = panel.unit;
+        }
+        panel.readout.textContent = text;
+      }
+      this._cursor = index;
+    };
+    const follow = (event) => {
+      const box = root.getBoundingClientRect();
+      const px = ((event.clientX - box.left) / box.width) * width;
+      show(nearest(curve.time_s, ((px - left) / (right - left)) * longest));
+    };
+    if (!live) {
+      root.addEventListener("pointermove", follow);
+      root.addEventListener("pointerdown", follow);
+      root.addEventListener("pointerleave", () => show(null));
+      root.addEventListener("blur", () => show(null));
+      root.addEventListener("keydown", (event) => {
+        const move = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+        if (!move) return;
+        event.preventDefault();
+        const from = this._cursor ?? (move > 0 ? -1 : curve.time_s.length);
+        show(Math.max(0, Math.min(curve.time_s.length - 1, from + move)));
+      });
+    }
+    show(null);
+
+    const legend = reference && el(
+      "p",
+      { class: "legend" },
+      el("span", { class: "key this" }, this._t.thisShot),
+      el("span", { class: "key good" }, `${this._t.lastGood} (${this._when(good.at, true)})`),
+    );
+    return el("div", { class: `chart${live ? " live" : ""}` }, legend, root);
+  }
+
+  // ------------------------------------------------------------------ Bewertung und Rat
+
+  _renderRate() {
+    const shot = this._shot;
+    if (!shot || this._live || !this._barista.may_change) {
+      this._swap("rate");
+      return;
+    }
+    const rate = (taste, strength) => this._do("rate", { shot: shot.id, taste, strength });
+    this._swap(
+      "rate",
+      el("h3", {}, this._t.howWasIt),
+      el(
+        "div",
+        { class: "chips" },
+        TASTES.map((taste) =>
+          this._button(this._taste(taste), () => rate(taste === shot.taste ? null : taste, "normal"), {
+            class: "chip",
+            key: `taste-${taste}`,
+            "aria-pressed": String(taste === shot.taste),
+          }),
+        ),
+      ),
+      shot.taste && shot.taste !== "good" && [
+        el("p", { class: "facts" }, this._t.howMuch),
+        this._segments(
+          this._t.howMuch,
+          ["mild", "normal", "strong"].map((strength) => [strength, this._t[strength]]),
+          shot.strength,
+          (strength) => rate(shot.taste, strength),
+        ),
+      ],
+    );
+  }
+
+  _renderAdvice() {
+    const shot = this._shot;
+    if (!this._barista) {
+      this._swap("advice");
+      return;
+    }
+    const older = shot && shot.id !== this._barista.shots[0].id;
+    const { headline, text } = (older ? this._detail(shot) : this._barista) ?? {};
+    if (!headline) {
+      this._swap("advice");
+      return;
+    }
+    this._swap(
+      "advice",
+      el("h3", {}, `${this._t.barista} · ${older ? this._t.onThisShot : this._t.next}`),
+      el("p", { class: "headline" }, headline),
+      el("p", {}, text),
+    );
+  }
+
+  // ------------------------------------------------------------------ Verlauf
+
+  _select(id) {
+    this._selected = id;
+    this._confirming = null;
+    this._render();
+    if (this._sections.shot.getBoundingClientRect().top < 0) {
+      this._sections.shot.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+  }
+
+  _renderHistory() {
+    const { shots = [], beans = [], current } = this._barista ?? {};
+    if (shots.length < 2) {
+      this._swap("history");
+      return;
+    }
+    const shown = this._onlyCurrent ? shots.filter((shot) => shot.beans === current) : shots;
+    const filter = (only) => {
+      this._onlyCurrent = only;
+      this._rows = HISTORY_ROWS;
+      this._renderHistory();
+    };
+    this._swap(
+      "history",
+      el(
+        "div",
+        { class: "title" },
+        el("h3", {}, this._t.history),
+        beans.length > 1 &&
+          this._segments(this._t.history, [[false, this._t.all], [true, this._t.theseBeans]], this._onlyCurrent, filter),
+      ),
+      el("ul", {}, shown.slice(0, this._rows).map((shot) => this._row(shot))),
+      shown.length > this._rows &&
+        this._button(this._t.more, () => {
+          this._rows += 20;
+          this._renderHistory();
+        }, { class: "quiet" }),
+    );
+  }
+
+  _row(shot) {
+    const facts = [
+      shot.grind !== null && `${this._t.grind} ${this._number(shot.grind, 2)}`,
+      `1:${this._number(shot.ratio)}`,
+      `${this._number(shot.duration, 0)} s`,
+      `${this._number(shot.pressure)} bar`,
+    ];
+    return el(
+      "li",
+      {},
+      this._button(
+        String(shot.id),
+        () => this._select(shot.id === this._barista.shots[0].id ? null : shot.id),
+        { class: "row", key: `row-${shot.id}`, "aria-current": shot.id === this._shot.id ? "true" : undefined },
+        el("span", { class: "main" }, `${this._when(shot.at)} · ${this._beans(shot.beans).name}`),
+        el("span", { class: `taste ${shot.taste === "good" ? "good" : ""}` },
+          shot.taste ? this._taste(shot.taste) : this._t.unrated),
+        el("span", { class: "facts" }, facts.filter(Boolean).join(" · ")),
+      ),
+    );
+  }
+}
+
+/** Seite „Roxy“ in der Seitenleiste: dieselbe Karte, nur breiter. */
+class RoxyBaristaPanel extends HTMLElement {
+  connectedCallback() {
+    if (this._card) return;
+    const style = document.createElement("style");
+    style.textContent = PANEL_STYLE;
+    this._menu = el(
+      "button",
+      {
+        type: "button",
+        class: "menu",
+        onclick: () => this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true })),
+      },
+      icon("menu"),
+    );
+    this._card = document.createElement("roxy-barista-card");
+    this._card.setConfig({});
+    this.attachShadow({ mode: "open" }).append(
+      style,
+      el("div", { class: "bar" }, this._menu, "Barista"),
+      el("main", {}, this._card),
+    );
+    this._update();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._update();
+  }
+
+  set narrow(narrow) {
+    this.toggleAttribute("narrow", Boolean(narrow));
+  }
+
+  _update() {
+    if (!this._card || !this._hass) return;
+    this._card.hass = this._hass;
+    this._menu.setAttribute("aria-label", this._card._t.menu);
+  }
+}
+
+const STYLE = `
+:host {
+  display: block;
+  --ink: var(--primary-text-color, #191919);
+  --soft: var(--secondary-text-color, #666);
+  --line: var(--divider-color, #e7e7e7);
+  --surface: var(--ha-card-background, var(--card-background-color, #fff));
+  --accent: var(--primary-color, #257de0);
+  --on-accent: var(--text-primary-color, #fff);
+  --series: #257de0;
+  --good: #0aac23;
+  --warning: #fbb315;
+  --danger: var(--error-color, #dc3c3d);
+  --bean-light: #c08a55;
+  --bean-medium: #8a5a33;
+  --bean-dark: #4a2c1a;
+}
+:host([dark]) { --series: #338ced; --bean-light: #d3a06c; --bean-medium: #a06d42; --bean-dark: #6f4830; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+ha-card {
+  display: block;
+  container-type: inline-size;
+  color: var(--ink);
+  background: var(--surface);
+  font-size: 14px;
+  line-height: 1.5;
+}
+h2, h3, p, dl, dd, ul { margin: 0; padding: 0; }
+h2 { font-size: 20px; font-weight: 600; flex: 1; }
+h3 { font-size: 13px; font-weight: 500; color: var(--soft); }
+.facts, .when, .empty { color: var(--soft); }
+.icon { width: 20px; height: 20px; fill: currentColor; flex: none; }
+
+header { display: flex; align-items: center; gap: 10px; padding: 16px 16px 0; }
+header .icon { width: 24px; height: 24px; }
+.status { display: flex; align-items: center; gap: 8px; color: var(--soft); text-align: end; }
+.status::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--line); flex: none; }
+.status.ready::before { background: var(--good); }
+.status.heating::before { background: var(--warning); }
+.status.brewing::before { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .status::before { animation: none !important; } }
+
+.body { display: flex; flex-direction: column; gap: 24px; padding: 16px; }
+.column { display: contents; }
+section { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.beans { order: 1; } .shot { order: 2; } .rate { order: 3; } .advice { order: 4; } .history { order: 5; }
+@container (min-width: 760px) {
+  .body { flex-direction: row; gap: 32px; padding: 20px 24px 24px; }
+  header { padding: 20px 24px 0; }
+  .column { display: flex; flex-direction: column; gap: 28px; flex: 1 1 0; min-width: 0; }
+  .column + .column { flex-grow: 1.35; }
+  section { order: 0 !important; }
+}
+
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; border: 0; background: none; padding: 0; }
+button:disabled { cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 14px;
+  border-radius: 18px; border: 1px solid var(--line); text-align: start; overflow-wrap: anywhere;
+}
+.chip .icon { width: 18px; height: 18px; margin-inline-start: -4px; }
+.chip.add { border-style: dashed; color: var(--soft); }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+@media (hover: hover) {
+  .chip:not([aria-pressed="true"]):not(:disabled):hover, .round:not(:disabled):hover, .quiet:hover, .row:hover {
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+  }
+}
+.bean {
+  width: 12px; height: 16px; border-radius: 50%; transform: rotate(25deg); flex: none;
+  border: 1.5px solid var(--soft);
+}
+.bean.light { background: var(--bean-light); border-color: var(--bean-light); }
+.bean.medium { background: var(--bean-medium); border-color: var(--bean-medium); }
+.bean.dark { background: var(--bean-dark); border-color: var(--bean-dark); }
+[aria-pressed="true"] .bean { border-color: var(--on-accent); }
+
+.mill { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.mill .facts { display: flex; align-items: center; gap: 4px; }
+.stepper { display: flex; align-items: center; gap: 6px; }
+.stepper label { color: var(--soft); margin-inline-end: 4px; }
+.round { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; }
+.stepper .round { border: 1px solid var(--line); }
+.round:disabled { opacity: .4; }
+.stepper input { width: 64px; text-align: center; font-size: 18px; font-weight: 600; appearance: textfield; -moz-appearance: textfield; }
+input::-webkit-inner-spin-button, input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+input, select {
+  height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: transparent;
+}
+select option { color: var(--ink); background: var(--surface); }
+.editor { display: flex; flex-direction: column; gap: 10px; }
+.editor label { color: var(--soft); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.actions select { max-width: 100%; height: 36px; }
+.primary, .quiet, .danger { min-height: 36px; padding: 6px 14px; border-radius: 10px; font-weight: 500; }
+.primary { background: var(--accent); color: var(--on-accent); }
+.quiet { color: var(--soft); }
+.danger { background: var(--danger); color: #fff; }
+.segments { display: flex; border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
+.segments button { flex: 1 1 auto; min-height: 32px; padding: 4px 10px; border-radius: 7px; color: var(--soft); }
+.segments button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); font-weight: 500;
+}
+
+.title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.title h3 { color: var(--ink); font-size: 16px; font-weight: 600; }
+.title .quiet, .title .segments { margin-inline-start: auto; }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.tiles dt { color: var(--soft); }
+.tiles dd { font-size: 20px; font-weight: 600; line-height: 1.3; white-space: nowrap; }
+.tiles .reference { font-size: 12px; font-weight: 400; color: var(--soft); white-space: normal; }
+@container (max-width: 420px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
+
+.chart { min-width: 0; }
+.chart.loading { height: 334px; }
+.chart svg { display: block; max-width: 100%; touch-action: pan-y; border-radius: 6px; }
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; color: var(--soft); margin-bottom: 6px; }
+.key { display: flex; align-items: center; gap: 8px; }
+.key::before { content: ""; width: 18px; height: 2px; background: var(--series); flex: none; }
+.key.good::before { background: var(--soft); opacity: .6; }
+.chart text { font-size: 12px; fill: var(--soft); }
+.chart .name { fill: var(--ink); font-weight: 500; font-size: 13px; }
+.chart .readout { text-anchor: end; font-variant-numeric: tabular-nums; }
+.reading .readout { fill: var(--ink); }
+.chart .end { text-anchor: end; } .chart .middle { text-anchor: middle; }
+.chart .tick { font-variant-numeric: tabular-nums; }
+.grid { stroke: var(--line); } .axis { stroke: var(--soft); opacity: .5; }
+.range { fill: var(--good); opacity: .1; }
+.target { stroke: var(--soft); stroke-width: 1.5; stroke-dasharray: 6 4; }
+polyline { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+polyline.this { stroke: var(--series); }
+polyline.good { stroke: var(--soft); opacity: .6; }
+.dot { fill: var(--series); stroke: var(--surface); stroke-width: 2; visibility: hidden; }
+.cursor { stroke: var(--soft); visibility: hidden; }
+.reading .dot, .reading .cursor, .live .dot { visibility: visible; }
+details summary { cursor: pointer; color: var(--soft); min-height: 28px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th { font-weight: 500; color: var(--soft); }
+th, td { text-align: end; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+
+.headline { font-size: 20px; font-weight: 600; line-height: 1.3; text-wrap: balance; }
+ul { list-style: none; }
+.row {
+  display: grid; grid-template-columns: 1fr auto; gap: 0 12px; width: 100%; padding: 10px 8px; text-align: start;
+  border-bottom: 1px solid var(--line);
+}
+.row .main { overflow-wrap: anywhere; }
+.row .facts { grid-column: 1 / -1; font-size: 13px; }
+.row[aria-current] { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.taste { color: var(--soft); }
+.taste.good { color: var(--ink); }
+.taste.good::before { content: "✓ "; }
+`;
+
+const PANEL_STYLE = `
+:host { display: block; min-height: 100%; background: var(--primary-background-color); }
+.bar {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 12px;
+  height: var(--header-height, 56px); padding: 0 16px; font-size: 20px;
+  background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, #fff);
+}
+.menu { display: none; width: 40px; height: 40px; margin-inline-start: -8px; border: 0; background: none; color: inherit; cursor: pointer; }
+.menu .icon { width: 24px; height: 24px; fill: currentColor; }
+:host([narrow]) .menu { display: grid; place-items: center; }
+main { max-width: 1160px; margin: 0 auto; padding: 24px; }
+:host([narrow]) main { padding: 8px; }
+`;
+
+if (!customElements.get("roxy-barista-card")) {
+  customElements.define("roxy-barista-card", RoxyBaristaCard);
+  customElements.define("roxy-barista-panel", RoxyBaristaPanel);
+  window.customCards = window.customCards ?? [];
+  window.customCards.push({
+    type: "roxy-barista-card",
+    name: "Roxy Barista",
+    description: "Bezugskurve, Bewertung, Rat, Bohnen und Verlauf / Shot curve, rating, advice, beans and history",
+    preview: true,
+    documentationURL: "https://github.com/SebasJPS/Roxy-listening-App",
+  });
+}

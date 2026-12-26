@@ -23,12 +23,18 @@
         "data": {
           "pause_minutes": "Freigabedauer für die Roxy-App",
           "min_shot_seconds": "Mindestdauer eines Bezugs",
-          "ready_delta": "Bereit-Schwelle unter Zieltemperatur"
+          "ready_delta": "Bereit-Schwelle unter Zieltemperatur",
+          "dose_g": "Siebgewicht",
+          "grind_step": "Eine Stufe an deiner Mühle",
+          "finer_is_smaller": "Kleinere Zahlen mahlen feiner"
         },
         "data_description": {
           "pause_minutes": "So lange bleibt Home Assistant getrennt, nachdem der Freigabe-Schalter eingeschaltet wurde.",
           "min_shot_seconds": "Kürzere Pumpenläufe (z. B. Spülen) zählen nicht als Bezug.",
-          "ready_delta": "Die Maschine gilt als bereit, wenn der Heizer höchstens so weit unter der Zieltemperatur liegt."
+          "ready_delta": "Die Maschine gilt als bereit, wenn der Heizer höchstens so weit unter der Zieltemperatur liegt.",
+          "dose_g": "So viel Kaffee füllst du ein. Daraus ergibt sich das Brühverhältnis.",
+          "grind_step": "So weit verstellst du die Mühle für einen kleinen Schritt, z. B. 1 bei einer Mühle mit Rasten oder 0,25 bei einer stufenlosen Skala.",
+          "finer_is_smaller": "Bei den meisten Mühlen ist das so. Ausschalten, wenn deine bei größeren Zahlen feiner mahlt."
         }
       }
     }
@@ -45,6 +51,11 @@
         "name": "Bereit"
       }
     },
+    "button": {
+      "new_beans": {
+        "name": "Neue Bohnen"
+      }
+    },
     "event": {
       "shot": {
         "name": "Bezug",
@@ -54,6 +65,42 @@
               "shot_finished": "Bezug beendet"
             }
           }
+        }
+      }
+    },
+    "number": {
+      "grind": {
+        "name": "Mahlgrad"
+      }
+    },
+    "select": {
+      "taste": {
+        "name": "Geschmack",
+        "state": {
+          "unrated": "Noch nicht bewertet",
+          "good": "Gut",
+          "sour": "Zu sauer",
+          "bitter": "Zu bitter",
+          "burnt": "Verbrannt",
+          "sour_and_bitter": "Sauer und bitter",
+          "sour_and_watery": "Sauer und dünn",
+          "watery": "Wässrig, zu dünn",
+          "strong": "Zu stark",
+          "dry": "Trocken, pelzig",
+          "salty": "Salzig",
+          "flat": "Fad"
+        }
+      },
+      "beans": {
+        "name": "Bohnen"
+      },
+      "roast": {
+        "name": "Röstung",
+        "state": {
+          "unspecified": "Keine Angabe",
+          "light": "Hell",
+          "medium": "Mittel",
+          "dark": "Dunkel"
         }
       }
     },
@@ -99,17 +146,33 @@
       },
       "shot_count": {
         "name": "Bezüge"
+      },
+      "advice": {
+        "name": "Empfehlung",
+        "state_attributes": {
+          "text": {
+            "name": "Ausführlich"
+          }
+        }
       }
     },
     "switch": {
       "app_pause": {
         "name": "Für Roxy-App freigeben"
       }
+    },
+    "text": {
+      "beans_name": {
+        "name": "Name der Bohnen"
+      }
     }
   },
   "exceptions": {
     "no_connectable_adapter": {
       "message": "Kein verbindungsfähiger Bluetooth-Adapter oder Proxy verfügbar."
+    },
+    "beans_name_taken": {
+      "message": "Es gibt schon Bohnen mit dem Namen „{name}“."
     }
   }
 }

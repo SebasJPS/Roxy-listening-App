@@ -1,10 +1,15 @@
 #!/bin/sh
-# Installiert die Testumgebung in das aktive Python.
-# Optionales Argument: Version von pytest-homeassistant-custom-component (legt die HA-Version fest).
+# Installiert die Testumgebung in das aktive Python: neuestes Home Assistant mit dem
+# offiziellen Testpaket. Mit Argument stattdessen eine ältere HA-Version, festgelegt durch die
+# Version des früheren Testpakets pytest-homeassistant-custom-component.
 set -e
-python -m pip install -r requirements_test.txt ${1:+"pytest-homeassistant-custom-component==$1"}
+if [ -n "$1" ]; then
+    python -m pip install "pytest-homeassistant-custom-component==$1"
+else
+    python -m pip install -r requirements_test.txt
+fi
 
-# Home Assistant installiert die Pakete seiner Bluetooth-Integration erst zur Laufzeit.
+# Home Assistant installiert die Pakete seiner Integrationen erst zur Laufzeit.
 # Die Tests brauchen sie vorher, und zwar genau in den Versionen, die diese HA-Version festlegt.
 python - <<'PY' | xargs python -m pip install
 import json
@@ -12,7 +17,8 @@ from importlib.util import find_spec
 from pathlib import Path
 
 components = Path(find_spec("homeassistant").submodule_search_locations[0]) / "components"
-for name in ("bluetooth", "usb"):
+# Assist (conversation) braucht in HA 2025.3 auch die Pakete der Sprachverarbeitung.
+for name in ("assist_pipeline", "bluetooth", "conversation", "ffmpeg", "tts", "usb"):
     manifest = json.loads((components / name / "manifest.json").read_text())
     print("\n".join(manifest.get("requirements", [])))
 PY

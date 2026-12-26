@@ -1,10 +1,84 @@
 # Roxy Listening App
 
-**Roxy Espresso für Home Assistant**
+**Roxy Espresso für Home Assistant, mit eingebautem Barista**
 
-Eigene Integration, die sich per Bluetooth LE direkt mit der **Roxy Espresso** verbindet und die Live-Bezugsdaten in Home Assistant bereitstellt. Kein Display, keine Zusatz-Hardware außer Bluetooth in Reichweite. Die Integration **liest nur** und schreibt nie etwas an die Maschine.
+Eigene Integration, die sich per Bluetooth LE direkt mit der **Roxy Espresso** verbindet und die Live-Bezugsdaten in Home Assistant bereitstellt. Sagst du danach „Kaffee zu sauer“ oder „Kaffee zu verbrannt“, schlägt der Barista vor, was du am Mahlgrad oder am Profil ändern kannst. Dazu gibt es eine eigene Seite mit Kurve, Bewertung, Bohnen und Verlauf. Kein Display, keine Zusatz-Hardware außer Bluetooth in Reichweite. Die Integration **liest nur** und schreibt nie etwas an die Maschine.
 
 Protokoll, Parser-Logik und der Testbezug stammen aus [jeurgen/roxy-display](https://github.com/jeurgen/roxy-display) (MIT). Unabhängiges Hobbyprojekt, nicht mit dem Hersteller verbunden.
+
+![Die Seite Roxy: links Bohnen, Rat, Bewertung und Verlauf, rechts der letzte Bezug mit Kurven für Druck, Fluss und Gewicht](docs/barista.png)
+
+## Der Barista
+
+> **Du:** Kaffee zu sauer
+>
+> **Barista:** Der Mahlgrad passt: 6,4 bar, gut sind 6 bis 9. Mein Vorschlag: das Brühverhältnis von 1 zu 1,7 auf 1 zu 1,9 stellen, also 34 statt 31 Gramm. Etwas mehr Wasser macht ihn milder und holt mehr Süße heraus. […] Hilft das nicht: die Temperatur von 92 auf 94 Grad stellen.
+
+Sprich oder tippe in **Assist**, zum Beispiel in der Home-Assistant-App oder an einem Sprachgerät. Eine Automation brauchst du dafür nicht.
+
+| Du sagst | So schmeckt es |
+|---|---|
+| „Kaffee zu sauer“ | spitz, wie Zitrone |
+| „Kaffee zu bitter“ | wie Tonic oder Grapefruitschale, bleibt hinten auf der Zunge |
+| „Kaffee zu verbrannt“ | rauchig, wie Asche oder verbrannter Toast |
+| „Kaffee sauer und bitter“ | beides zugleich |
+| „Kaffee sauer und dünn“ | spitz und wässrig zugleich |
+| „Kaffee zu dünn“ | wässrig, wenig Körper |
+| „Kaffee zu stark“ | zu kräftig, sonst aber gut |
+| „Kaffee zu trocken“ | pelzig, wie zu lange gezogener Schwarztee |
+| „Kaffee salzig“ | salzig, oft bei viel zu schnellem Durchlauf oder durch das Wasser |
+| „Kaffee zu fad“ | kräftig genug, aber flach und leblos |
+| „Kaffee gut“ | merkt sich den Bezug als Vorlage |
+
+Auch ganze Sätze gehen: „Der Espresso schmeckt immer noch ein bisschen zu sauer“, „Mein Kaffee ist viel zu bitter“. „Ein bisschen“ und „viel zu“ bestimmen, wie groß der nächste Schritt wird. Dazu versteht er „Wie war der letzte Kaffee?“, „Passt der Mahlgrad?“, „Der Kaffee läuft zu schnell durch“ und die Sätze zu den [Bohnen](#bohnen). Englisch versteht er ebenfalls („coffee too sour“).
+
+**Ohne Sprache** geht es genauso: Tippe auf der Seite **Roxy** in der Seitenleiste an, wie der Kaffee war. Der Rat steht direkt daneben, und schon vor der Bewertung siehst du dort, ob der Mahlgrad passt.
+
+**So werden die Vorschläge genauer:**
+
+- **Siebgewicht** (in den Einstellungen): Daraus ergibt sich das Brühverhältnis. Vorgabe sind 18 g. Deine erste Angabe gilt auch für frühere Bezüge, eine spätere Änderung erst ab dem nächsten.
+- **Röstung:** Helle Bohnen brauchen heißeres Wasser als dunkle.
+- **Mahlgrad:** Trage die Zahl ein, auf der deine Mühle steht. Dann heißt es „11 statt 12“ statt nur „eine Stufe feiner“. Die erste Angabe gilt auch für den letzten Kaffee. Ändere sie danach immer dann, wenn du die Mühle verstellst.
+- **Bohnen:** Sag Bescheid, wenn andere in die Mühle kommen. Was bei den alten geholfen hat, gilt für sie nicht.
+
+### Bohnen
+
+Der Barista führt für jede Sorte ein eigenes Gedächtnis: Röstung, Mahlgrad, Bezüge, Rückmeldungen und den letzten guten Bezug als Vorlage. Kommt eine Sorte wieder in die Mühle, nennt er dir die Einstellungen, die zuletzt gut waren.
+
+| Du sagst | Das passiert |
+|---|---|
+| „Neue Bohnen“ | fängt eine neue Sorte an |
+| „Neue Bohnen namens Lavazza Oro“ | ebenso, gleich mit Namen |
+| „Die Bohnen heißen Lavazza Oro“ | benennt die Bohnen in der Mühle |
+| „Wechsle auf die Bohnen Kenia“, „Ich habe wieder Kenia eingefüllt“ | holt eine bekannte Sorte zurück |
+| „Welche Bohnen sind drin?“ | nennt die Sorte in der Mühle |
+
+Auf der Seite „Roxy“ geht das per Antippen. Dort kannst du Sorten auch umbenennen und löschen. Beim Löschen verschwinden ihre Bezüge aus dem Verlauf.
+
+### Seite und Karte
+
+Nach der Einrichtung steht **Roxy** in der Seitenleiste. Dort findest du:
+
+- **Kurve** von Druck, Fluss und Gewicht, während des Bezugs live. In Grau liegt der letzte gute Bezug mit diesen Bohnen darunter. Fahre mit Maus oder Finger darüber, um Werte abzulesen.
+- **Bewertung und Rat**, auch nachträglich für frühere Bezüge.
+- **Bohnen und Mahlgrad** mit einem Tipp gewechselt oder verstellt.
+- **Verlauf** aller gespeicherten Bezüge mit Bohnen, Mahlgrad, Siebgewicht und Bewertung von damals. Hast du vergessen, die Bohnen zu wechseln, ordnest du den Bezug dort der richtigen Sorte zu.
+
+Dasselbe gibt es als Karte für deine eigenen Dashboards: *Karte hinzufügen* und nach „Roxy Barista“ suchen, oder als YAML:
+
+```yaml
+type: custom:roxy-barista-card
+```
+
+Eine Ressource musst du dafür nicht eintragen. Fehlt die Karte direkt nach der Installation, lade die Seite im Browser neu. In der App hilft es, sie ganz zu schließen und neu zu öffnen.
+
+**Gut zu wissen:**
+
+- Der Barista ist ein **Regelwerk mit Gedächtnis, kein Sprachmodell**. Er vergleicht Druck, Fluss, Temperatur und Brühverhältnis des letzten Bezugs mit Erfahrungswerten für Espresso. Alles läuft in Home Assistant, ohne Internet und ohne Konto.
+- Er speichert die letzten 100 Bezüge samt Kurve. Von jeder Sorte bleiben der letzte und der letzte gute darüber hinaus erhalten. In den Rat fließen die letzten 20 Rückmeldungen zu den Bohnen ein. Hilft ein Weg nicht, schlägt er den nächsten vor, und ein guter Bezug wird zur Vorlage.
+- Er **stellt nichts um**. Temperatur und Brühverhältnis änderst du in der Roxy-App (vorher „Für Roxy-App freigeben“ einschalten), den Mahlgrad an der Mühle.
+- Er kennt nur die Messwerte und deine Angaben. Wasser und ob das Kaffeemehl gleichmäßig verteilt war, sieht er nicht.
+- **Mit Sprachmodell:** Nutzt du in Assist einen KI-Agenten, bekommt er den Barista von selbst als Werkzeug, sobald er Home Assistant steuern darf (nicht bei HA 2026.8 und 2026.9). Die Sätze oben beantwortet weiterhin Home Assistant selbst. Freiere Fragen gehen samt dem Rat an den Anbieter des Sprachmodells.
 
 ## Was du bekommst
 
@@ -12,6 +86,10 @@ Entitäts-IDs bei deutscher HA-Sprache (bei Englisch entsprechend `pressure`, `w
 
 | Entität | Inhalt |
 |---|---|
+| `sensor.roxy_espresso_empfehlung` | Rat des Barista in Kurzform („Mahlgrad passt“, „Temperatur 92 → 90 °C“), ausführlich im Attribut `text` |
+| `select.roxy_espresso_geschmack` | wie der letzte Bezug geschmeckt hat |
+| `select.roxy_espresso_bohnen`, `text.roxy_espresso_name_der_bohnen`, `button.roxy_espresso_neue_bohnen` | Bohnen in der Mühle: wechseln, benennen, neue anfangen |
+| `number.roxy_espresso_mahlgrad`, `select.roxy_espresso_rostung` | Mahlgrad und Röstung der Bohnen in der Mühle |
 | `sensor.roxy_espresso_druck` | Druck (bar), live alle ~0,4 s während des Bezugs |
 | `sensor.roxy_espresso_fluss` | Fluss (mL/s) |
 | `sensor.roxy_espresso_gewicht` / `…_zielgewicht` | Gewicht in der Tasse / Zielgewicht (g) |
@@ -26,9 +104,15 @@ Entitäts-IDs bei deutscher HA-Sprache (bei Englisch entsprechend `pressure`, `w
 | `event.roxy_espresso_bezug` | Ereignis `shot_finished` nach jedem Bezug, für Automationen |
 | `switch.roxy_espresso_fur_roxy_app_freigeben` | trennt HA, damit sich die Roxy-App verbinden kann; geht nach der eingestellten Zeit von selbst aus |
 
-Die Live-Sensoren sind „nicht verfügbar“, solange die Maschine aus ist. Das Ergebnis des letzten Bezugs wird erst ~3 s nach Bezugsende gesetzt, weil die Waage noch nachläuft. Als Nachlauf zählt nur Nachtropfen, nicht das Wegnehmen der Tasse.
+**Die IDs gelten, wenn du im Einrichtungsdialog weder Bereich noch eigenen Namen vergibst.** Setze den Bereich danach auf der Geräteseite, dann bleiben sie gleich. Sonst steht er in der ID, z. B. `sensor.kuche_roxy_espresso_druck`. Deine IDs findest du unter *Einstellungen → Geräte & Dienste → Entitäten*.
 
-Bricht die Verbindung mitten im Bezug ab, läuft er nach dem Neuverbinden weiter. Klappt das nicht innerhalb von 60 s, zählt der Bezug mit den letzten bekannten Werten und dem Attribut `complete: false`.
+Die Live-Sensoren sind „nicht verfügbar“, solange die Maschine aus ist. Die Brühtemperatur des letzten Bezugs ist der Mittelwert ab dem ersten Tropfen.
+
+**Das Gewicht** rechnet die Maschine aus ihren Pumpendaten, das ist auf etwa 2 g genau. Das Ergebnis des letzten Bezugs kommt erst ~3 s nach Bezugsende, weil sich dieser Wert noch ändert.
+
+**Als Bezug zählt** ein Pumpenlauf von mindestens 5 s (einstellbar) mit mindestens 1 bar, bei dem mindestens 5 g in der Tasse landen. Kommt bei viel zu feinem Mahlgrad fast nichts heraus, zählt er ab 20 s. Spülen, Heißwasser und Rückspülen zählen nicht, druckloser Filterkaffee deshalb auch nicht.
+
+Bricht die Verbindung mitten im Bezug ab, läuft er nach dem Neuverbinden weiter. Klappt das nicht innerhalb von 60 s, zählt der Bezug mit den letzten bekannten Werten. Fehlen Anfang oder Ende, steht `complete: false` in den Attributen.
 
 ## Voraussetzungen
 
@@ -38,11 +122,17 @@ Bricht die Verbindung mitten im Bezug ab, läuft er nach dem Neuverbinden weiter
 
 ## Installation
 
-**Über HACS (benutzerdefiniertes Repository):** In HACS → ⋮ → Benutzerdefinierte Repositories `https://github.com/SebasJPS/Roxy-listening-App` als Typ „Integration“ hinzufügen, „Roxy Espresso“ installieren, HA neu starten.
+[![In Home Assistant öffnen](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=SebasJPS&repository=Roxy-listening-App&category=integration)
 
-**Von Hand:** Den Ordner `custom_components/roxy` nach `/config/custom_components/roxy` kopieren (z. B. mit dem Samba- oder File-Editor-Add-on) und HA neu starten.
+Schalte zuerst die Maschine ein und schließe die Roxy-App. Der Knopf oben öffnet dieses Repository direkt in deinem Home Assistant.
 
-Danach: Maschine einschalten, Roxy-App schließen. HA meldet die Roxy meist von selbst unter *Einstellungen → Geräte & Dienste → Entdeckt*. Sonst *Integration hinzufügen → Roxy Espresso*.
+**Ab Home Assistant 2026.11 (Marketplace):** *Einstellungen → Marketplace → Über Link hinzufügen*. Bestätige den Hinweis, verbinde GitHub, füge `https://github.com/SebasJPS/Roxy-listening-App` mit dem Typ „Integration“ ein, dann *Installieren* und gleich *Einrichten*. Ein Neustart ist nicht nötig.
+
+**Bis Home Assistant 2026.10 (HACS):** HACS → ⋮ → Benutzerdefinierte Repositories, `https://github.com/SebasJPS/Roxy-listening-App` als Typ „Integration“ hinzufügen, „Roxy Espresso“ installieren, HA neu starten.
+
+**Von Hand:** Den Ordner `custom_components/roxy` nach `/config/custom_components/roxy` kopieren (z. B. mit der App, früher Add-on, „Samba share“ oder „File editor“) und HA neu starten.
+
+Nach einem Neustart meldet HA die Roxy meist von selbst unter *Einstellungen → Geräte & Dienste → Entdeckt*. Sonst *Integration hinzufügen → Roxy Espresso*.
 
 ## Einstellungen
 
@@ -53,10 +143,13 @@ Danach: Maschine einschalten, Roxy-App schließen. HA meldet die Roxy meist von 
 | Freigabedauer für die Roxy-App | 5 min | so lange bleibt HA getrennt, wenn der Schalter eingeschaltet wird |
 | Mindestdauer eines Bezugs | 5 s | kürzere Pumpenläufe (Spülen) zählen nicht |
 | Bereit-Schwelle | 1,5 °C | „bereit“, sobald der Heizer höchstens so weit unter dem Ziel liegt; geht erst 2 °C tiefer wieder aus |
+| Siebgewicht | 18 g | so viel Kaffee füllst du ein; daraus ergibt sich das Brühverhältnis |
+| Eine Stufe an deiner Mühle | 1 | so weit verstellst du die Mühle für einen kleinen Schritt, z. B. 0,25 bei einer stufenlosen Skala |
+| Kleinere Zahlen mahlen feiner | an | ausschalten, wenn deine Mühle bei größeren Zahlen feiner mahlt |
 
 ## Beispiele
 
-**Benachrichtigung nach dem Bezug**
+**Benachrichtigung nach dem Bezug, mit der Einschätzung des Barista**
 
 ```yaml
 alias: Espresso fertig
@@ -64,6 +157,9 @@ triggers:
   - trigger: state
     entity_id: event.roxy_espresso_bezug
     not_from: unavailable
+    not_to: unavailable
+conditions:
+  - "{{ trigger.from_state is not none }}"
 actions:
   - action: notify.mobile_app_dein_iphone
     data:
@@ -72,7 +168,8 @@ actions:
         {{ trigger.to_state.attributes.duration_s }} s,
         {{ trigger.to_state.attributes.weight_g }} g
         (Ziel {{ trigger.to_state.attributes.target_weight_g }} g),
-        max. {{ trigger.to_state.attributes.max_pressure_bar }} bar
+        max. {{ trigger.to_state.attributes.max_pressure_bar }} bar.
+        {{ state_attr('sensor.roxy_espresso_empfehlung', 'text') }}
 ```
 
 **Maschine ist aufgeheizt**
@@ -90,23 +187,15 @@ actions:
       message: "Roxy ist auf Temperatur."
 ```
 
-**Dashboard: Kurve des letzten Bezugs** (eingebaute Karte, liest aus der Historie)
-
-```yaml
-type: history-graph
-title: Bezug
-hours_to_show: 0.05
-entities:
-  - entity: sensor.roxy_espresso_druck
-  - entity: sensor.roxy_espresso_fluss
-  - entity: sensor.roxy_espresso_gewicht
-```
+Für die Kurve und die Bewertung nimmst du die [Karte](#seite-und-karte). Eigene Diagramme bekommen die Kurve des letzten Bezugs aus dem Attribut `curve` von `sensor.roxy_espresso_letzter_bezug`.
 
 ## Wenn es hakt
 
 - **Roxy wird nicht gefunden:** Roxy-App schließen (sie hält sonst die Verbindung), Maschine einschalten, Bluetooth-Reichweite prüfen. Ein ESPHome-Proxy direkt neben der Maschine hilft am meisten.
+- **Assist versteht „Kaffee zu sauer“ getippt, aber nicht gesprochen:** Die Spracherkennung „Speech-to-Phrase“ kennt nur feste Sätze. Trage die Sätze dort als eigene Befehle ein oder nimm Whisper oder die Home Assistant Cloud.
+- **Der Barista meint einen alten Bezug:** Er kennt nur Bezüge, bei denen HA verbunden war. War die Verbindung für die Roxy-App freigegeben, fehlen sie ihm.
 - **Werte fehlen, im Log steht „unvollständige Nachricht“:** Der Bluetooth-Adapter handelt keine größere MTU aus und schneidet die bis zu ~100 Byte langen Nachrichten ab. Mit BlueZ (HA OS) und ESPHome-Proxys passiert das normalerweise nicht.
-- **Diagnose:** *Geräte & Dienste → Roxy Espresso → ⋮ → Diagnose herunterladen* enthält die letzten 30 Rohnachrichten. Ausführliche Logs:
+- **Diagnose:** *Geräte & Dienste → Roxy Espresso → ⋮ → Diagnosedaten herunterladen* enthält die letzten 30 Nachrichten, bis zu 1000 Zeilen der letzten Bezüge und die Angaben des Barista (Bohnen, Bezüge, Rückmeldungen). Ausführliche Logs:
 
 ```yaml
 logger:
@@ -121,4 +210,8 @@ logger:
 pytest
 ```
 
-Die Tests spielen einen aufgezeichneten Bezug (`tests/roxy_replay.txt`, 24,9 s / 28,7 g) durch Parser und Integration und prüfen Einrichtung, Live-Werte, Bezugsende, App-Freigabe, Wiederverbinden und Neuladen. GitHub prüft jede Änderung zusätzlich mit der ältesten unterstützten HA-Version, hassfest und HACS.
+Die Tests spielen einen aufgezeichneten Bezug (`tests/roxy_replay.txt`, 24,9 s / 28,7 g) durch Parser und Integration und prüfen Einrichtung, Live-Werte, Bezugsende, App-Freigabe, Wiederverbinden und Neuladen, dazu die Regeln des Barista, seine Sätze in Assist und die Schnittstelle der Karte. GitHub prüft jede Änderung mit dem neuesten und dem ältesten unterstützten Home Assistant, hassfest und HACS.
+
+So entsteht ein Rat: `protocol.py` liest die Nachrichten, `analysis.py` macht daraus Kennzahlen, `advice.py` wählt nach festen Regeln einen Vorschlag, `phrases.py` formuliert ihn. Diese vier kommen ohne Home Assistant aus. `barista.py` merkt sich Bohnen, Bezüge und Rückmeldungen, `voice.py` versteht die Sätze, `intent.py` und `llm.py` sind der Zugang für Sprachmodelle.
+
+Die Karte liegt als einfaches JavaScript ohne Bibliotheken und ohne Build in `frontend/roxy-barista-card.js`. `dashboard.py` liefert sie aus und legt die Seite in der Seitenleiste an, `websocket.py` versorgt sie mit Daten.

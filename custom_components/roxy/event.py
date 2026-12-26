@@ -10,6 +10,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import RoxyConfigEntry
 from .const import EVENT_SHOT_FINISHED
+from .coordinator import ShotOrder
 from .entity import RoxyEntity
 from .protocol import ShotResult
 
@@ -33,7 +34,9 @@ class RoxyShotEvent(RoxyEntity, EventEntity):
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
-        self.async_on_remove(self.coordinator.async_add_shot_listener(self._on_shot))
+        self.async_on_remove(
+            self.coordinator.async_add_shot_listener(self._on_shot, ShotOrder.EVENT)
+        )
 
     def _handle_update(self) -> None:
         """Nur bei einem neuen Bezug schreiben."""

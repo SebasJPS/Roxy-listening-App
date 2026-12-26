@@ -1,0 +1,264 @@
+"""Schnittstelle der Barista-Karte: Zustand abonnieren, bewerten, Bohnen verwalten."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
+
+from custom_components.roxy.barista import Barista
+
+from .common import REPLAY, advance, pump_run
+
+COARSE = pump_run(4.2)
+FITS = pump_run(7)
+
+
+class Card:
+    """So spricht die Karte mit Home Assistant."""
+
+    def __init__(self, hass: HomeAssistant, client: Any) -> None:
+        self._hass = hass
+        self._client = client
+        self.state: dict[str, Any] = {}  # letzte Nachricht je Art
+        self.live: list[dict[str, Any]] = []
+
+    async def call(self, command: str, **data: Any) -> Any:
+        """Befehl schicken und auf die Antwort warten; Ereignisse davor mitnehmen."""
+        await self._client.send_json_auto_id({"type": f"roxy/{command}", **data})
+        while (message := await self._client.receive_json())["type"] == "event":
+            self._take(message["event"])
+        return message
+
+    async def change(self, command: str, **data: Any) -> dict[str, Any]:
+        """Befehl, der gelingen muss. Zurück kommt der Stand danach."""
+        message = await self.call(command, entry_id=self.state["barista"]["entry_id"], **data)
+        assert message["success"], message
+        await self.sync()
+        return self.state["barista"]
+
+    async def sync(self) -> None:
+        """Alles einlesen, was schon unterwegs ist."""
+        await self._hass.async_block_till_done()
+        await self._client.send_json_auto_id({"type": "ping"})
+        while (message := await self._client.receive_json())["type"] != "pong":
+            self._take(message["event"])
+
+    def _take(self, event: dict[str, Any]) -> None:
+        self.state[event["type"]] = event
+        if event["type"] == "live":
+            self.live.append(event)
+
+
+@pytest.fixture
+async def card(hass: HomeAssistant, roxy: SimpleNamespace, hass_ws_client: Any) -> Card:
+    assert await async_setup_component(hass, "websocket_api", {})
+    card = Card(hass, await hass_ws_client(hass))
+    assert (await card.call("subscribe", language="de"))["success"]
+    await card.sync()
+    return card
+
+
+async def _brew(hass: HomeAssistant, roxy: SimpleNamespace, card: Card, lines: list[str]) -> None:
+    for line in lines:
+        roxy.clients[-1].send(line)
+    await advance(hass, 5)
+    await card.sync()
+
+
+async def test_before_the_first_shot(card: Card) -> None:
+    barista = card.state["barista"]
+    assert (barista["shots"], barista["headline"], barista["text"]) == ([], None, None)
+    assert barista["beans"] == [
+        {"id": 1, "name": "Bohnen 1", "named": False, "roast": None, "shots": 0, "good": None}
+    ]
+    assert (barista["current"], barista["grind"], barista["grind_step"]) == (1, None, 1.0)
+    assert card.state["machine"]["connected"] is True
+    assert card.state["machine"]["brewing"] is False
+
+
+async def test_shot_appears(hass: HomeAssistant, roxy: SimpleNamespace, card: Card) -> None:
+    await _brew(hass, roxy, card, FITS)
+    barista = card.state["barista"]
+    assert barista["headline"] == "Mahlgrad passt"
+    (shot,) = barista["shots"]
+    assert shot == {
+        "id": 1,
+        "at": shot["at"],
+        "beans": 1,
+        "taste": None,
+        "strength": "normal",
+        "grind": None,
+        "dose": 18.0,
+        "duration": 25.4,
+        "weight": 35.0,
+        "target": 36.0,
+        "ratio": 1.94,
+        "temp": 92.0,
+        "pressure": 7.0,
+        "flow": 1.6,
+        "good_range": {"measure": "pressure", "from": 6.0, "to": 9.0},
+        "complete": True,
+    }
+
+
+async def test_newest_shot_comes_first(
+    hass: HomeAssistant, roxy: SimpleNamespace, card: Card
+) -> None:
+    await _brew(hass, roxy, card, COARSE)
+    await _brew(hass, roxy, card, FITS)
+    assert [shot["pressure"] for shot in card.state["barista"]["shots"]] == [7.0, 4.2]
+
+
+async def test_live_curve(hass: HomeAssistant, roxy: SimpleNamespace, card: Card) -> None:
+    for line in FITS[:5]:
+        roxy.clients[-1].send(line)
+    await card.sync()
+    assert card.state["machine"]["brewing"] is True
+    assert card.live[0]["reset"] is True
+    assert [event["reset"] for event in card.live[1:]] == [False] * 4
+    times = [time for event in card.live for time in event["curve"]["time_s"]]
+    assert times == [0, 1, 2, 3, 4]
+    assert card.live[-1]["target"] == 36.0
+
+
+async def test_live_curve_when_opened_during_a_shot(
+    hass: HomeAssistant, roxy: SimpleNamespace, card: Card, hass_ws_client: Any
+) -> None:
+    for line in FITS[:5]:
+        roxy.clients[-1].send(line)
+    second = Card(hass, await hass_ws_client(hass))
+    await second.call("subscribe", language="de")
+    await second.sync()
+    (live,) = second.live
+    assert (live["reset"], live["curve"]["time_s"]) == (True, [0, 1, 2, 3, 4])
+
+
+async def test_very_long_shot_stays_complete(
+    hass: HomeAssistant, roxy: SimpleNamespace, card: Card
+) -> None:
+    """Der Parser dünnt lange Kurven aus, danach passt die Zählung nicht mehr."""
+    for line in pump_run(7, seconds=450)[:430]:
+        roxy.clients[-1].send(line)
+    await card.sync()
+    start = max(i for i, event in enumerate(card.live) if event["reset"])
+    assert start > 0
+    times = [time for event in card.live[start:] for time in event["curve"]["time_s"]]
+    assert times == sorted(set(times)) and times[-1] >= 428
+
+
+async def test_shot_details(hass: HomeAssistant, roxy: SimpleNamespace, card: Card) -> None:
+    await _brew(hass, roxy, card, REPLAY)
+    entry_id = card.state["barista"]["entry_id"]
+    details = (await card.call("shot", entry_id=entry_id, shot=1, language="en"))["result"]
+    assert details["headline"] == "Grind is right"
+    assert details["text"].startswith("The grind is right: 6.4 bar")
+    assert set(details["curve"]) == {"time_s", "pressure", "flow", "weight", "temp"}
+
+
+async def test_rating(hass: HomeAssistant, roxy: SimpleNamespace, card: Card) -> None:
+    await _brew(hass, roxy, card, COARSE)
+    await _brew(hass, roxy, card, FITS)
+    barista = await card.change("rate", shot=2, taste="sour", strength="strong")
+    assert (barista["shots"][0]["taste"], barista["shots"][0]["strength"]) == ("sour", "strong")
+    assert barista["headline"] == "Brühverhältnis 1:2 → 1:2,4"
+    assert hass.states.get("select.roxy_espresso_taste").state == "sour"
+    barista = await card.change("rate", shot=1, taste="good")
+    assert [shot["taste"] for shot in barista["shots"]] == ["sour", "good"]
+    assert barista["beans"][0]["good"] == 1
+    barista = await card.change("rate", shot=2, taste=None)
+    assert barista["shots"][0]["taste"] is None
+
+
+async def test_beans(hass: HomeAssistant, roxy: SimpleNamespace, card: Card) -> None:
+    await _brew(hass, roxy, card, FITS)
+    await card.change("beans/update", beans=1, name="Brasil", roast="dark")
+    await card.change("grind", value=11.5)
+    barista = await card.change("beans/add", name="Kenia", roast="light")
+    assert [(b["name"], b["roast"], b["shots"]) for b in barista["beans"]] == [
+        ("Brasil", "dark", 1),
+        ("Kenia", "light", 0),
+    ]
+    assert (barista["current"], barista["grind"]) == (2, 11.5)
+    assert barista["headline"] == "Noch kein Bezug mit diesen Bohnen"
+    barista = await card.change("shot/move", shot=1, beans=2)
+    assert [b["shots"] for b in barista["beans"]] == [0, 1]
+    assert (await card.change("beans/select", beans=1))["current"] == 1
+    barista = await card.change("beans/delete", beans=2)
+    assert ([b["name"] for b in barista["beans"]], barista["shots"]) == (["Brasil"], [])
+
+
+async def test_deleting_a_shot(hass: HomeAssistant, roxy: SimpleNamespace, card: Card) -> None:
+    await _brew(hass, roxy, card, FITS)
+    assert (await card.change("shot/delete", shot=1))["shots"] == []
+
+
+@pytest.mark.parametrize(
+    ("command", "data", "code"),
+    [
+        ("rate", {"shot": 7, "taste": "sour"}, "not_found"),
+        ("shot", {"shot": 7, "language": "de"}, "not_found"),
+        ("beans/select", {"beans": 7}, "not_found"),
+        ("beans/update", {"beans": 2, "name": "Brasil"}, "name_taken"),
+        ("rate", {"shot": 1, "taste": "umami"}, "invalid_format"),
+        ("grind", {"value": -1}, "invalid_format"),
+    ],
+)
+async def test_errors(
+    hass: HomeAssistant,
+    roxy: SimpleNamespace,
+    card: Card,
+    command: str,
+    data: dict[str, Any],
+    code: str,
+) -> None:
+    await card.change("beans/add", name="Brasil")
+    await _brew(hass, roxy, card, FITS)
+    await card.change("beans/add", name="Kenia")
+    answer = await card.call(command, entry_id=roxy.entry.entry_id, **data)
+    assert (answer["success"], answer["error"]["code"]) == (False, code)
+
+
+async def test_reload_keeps_the_card_alive(
+    hass: HomeAssistant, roxy: SimpleNamespace, card: Card
+) -> None:
+    await _brew(hass, roxy, card, FITS)
+    assert await hass.config_entries.async_unload(roxy.entry.entry_id)
+    await card.sync()
+    assert "not_ready" in card.state
+    answer = await card.call("rate", entry_id=roxy.entry.entry_id, shot=1, taste="sour")
+    assert answer["error"]["code"] == "not_ready"
+    card.state.clear()
+    assert await hass.config_entries.async_setup(roxy.entry.entry_id)
+    await card.sync()
+    assert len(card.state["barista"]["shots"]) == 1
+    await _brew(hass, roxy, card, FITS)
+    assert len(card.state["barista"]["shots"]) == 2
+
+
+async def test_closing_the_card(hass: HomeAssistant, roxy: SimpleNamespace, card: Card) -> None:
+    barista: Barista = roxy.entry.runtime_data.barista
+    before = len(barista._listeners)
+    await card._client.close()
+    await hass.async_block_till_done()
+    assert len(barista._listeners) == before - 1
+
+
+async def test_guests_may_look_but_not_change(
+    hass: HomeAssistant,
+    roxy: SimpleNamespace,
+    hass_ws_client: Any,
+    hass_read_only_access_token: str,
+) -> None:
+    assert await async_setup_component(hass, "websocket_api", {})
+    guest = Card(hass, await hass_ws_client(hass, hass_read_only_access_token))
+    assert (await guest.call("subscribe", language="de"))["success"]
+    await _brew(hass, roxy, guest, FITS)
+    assert len(guest.state["barista"]["shots"]) == 1
+    assert guest.state["barista"]["may_change"] is False
+    answer = await guest.call("rate", entry_id=roxy.entry.entry_id, shot=1, taste="sour")
+    assert answer["error"]["code"] == "unauthorized"
+    assert roxy.entry.runtime_data.barista.taste is None
