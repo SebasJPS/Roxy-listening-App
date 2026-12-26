@@ -35,7 +35,7 @@
           "finer_is_smaller": "Smaller numbers grind finer"
         },
         "data_description": {
-          "pause_minutes": "How long Home Assistant stays disconnected after the release switch is turned on. 0: until you turn it off yourself.",
+          "pause_minutes": "After this time Home Assistant takes the connection back and turns the release switch off. 0: it stays on until you turn it off yourself.",
           "min_shot_seconds": "Shorter pump runs (e.g. flushing) are not counted as a shot.",
           "ready_delta": "The machine counts as ready when the heater is at most this far below the target temperature.",
           "dose_g": "How much coffee you put in the basket. The brew ratio is calculated from it.",

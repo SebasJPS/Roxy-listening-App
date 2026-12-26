@@ -38,7 +38,7 @@ def service_info(name: str = "ROXY") -> BluetoothServiceInfoBleak:
 
 
 async def test_shot_flow(hass: HomeAssistant) -> None:
-    entry, clients, patches = await setup_integration(hass)
+    entry, clients, patches = await setup_integration(hass, {"pause_minutes": 5})
     try:
         assert len(clients) == 1
         c = clients[0]

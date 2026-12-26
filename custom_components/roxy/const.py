@@ -18,7 +18,7 @@ CONF_FINER_IS_SMALLER = "finer_is_smaller"
 CONF_GRIND_STEP = "grind_step"
 CONF_SCALE = "scale"  # Bluetooth-Adresse der Waage
 MAX_GRIND = 1000
-DEFAULT_PAUSE_MINUTES = 5
+DEFAULT_PAUSE_MINUTES = 0  # Freigabe ohne Ende: Die App soll die Maschine behalten
 DEFAULT_MIN_SHOT_SECONDS = 5
 DEFAULT_READY_DELTA = 1.5  # °C unter Ziel gilt als "bereit"
 
