@@ -6,6 +6,7 @@ from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceIn
 from homeassistant.helpers.entity import Entity, EntityDescription
 
 from .coordinator import RoxyCoordinator
+from .scale import Scale
 
 
 class RoxyEntity(Entity):
@@ -43,3 +44,20 @@ class RoxyBaristaEntity(RoxyEntity):
 
     def _handle_update(self) -> None:
         """Nur schreiben, wenn sich beim Barista etwas ändert, nicht bei jedem Datenpaket."""
+
+
+class RoxyScaleEntity(RoxyEntity):
+    """Entität der Waage. Es gibt sie nur, wenn eine ausgewählt ist."""
+
+    def __init__(
+        self, coordinator: RoxyCoordinator, scale: Scale, description: EntityDescription
+    ) -> None:
+        super().__init__(coordinator, description)
+        self.scale = scale
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self.scale.async_add_listener(self.async_write_ha_state))
+
+    def _handle_update(self) -> None:
+        """Nur schreiben, wenn sich bei der Waage etwas ändert."""

@@ -16,6 +16,7 @@ CONF_READY_DELTA = "ready_delta"
 CONF_DOSE = "dose_g"
 CONF_FINER_IS_SMALLER = "finer_is_smaller"
 CONF_GRIND_STEP = "grind_step"
+CONF_SCALE = "scale"  # Bluetooth-Adresse der Waage
 MAX_GRIND = 1000
 DEFAULT_PAUSE_MINUTES = 5
 DEFAULT_MIN_SHOT_SECONDS = 5
@@ -37,5 +38,12 @@ ADVERTISEMENT_POLL_S = 1.0
 SEEN_RECENTLY_S = 60.0
 # So lange darf die Maschine schweigen, bevor geprüft wird, ob die Verbindung noch besteht.
 SILENCE_S = 30.0
+
+# So oft wird nachgesehen, ob die Waage an ist: Sie soll verbunden sein, bis die Tasse steht.
+SCALE_POLL_S = 2.0
+# Die Waage sendet zehnmal pro Sekunde. Weitergegeben wird höchstens so oft.
+SCALE_UPDATE_S = 0.5
+# Schweigt sie so lange, gilt ihr letzter Wert nicht mehr.
+SCALE_SILENCE_S = 5.0
 
 EVENT_SHOT_FINISHED = "shot_finished"

@@ -15,6 +15,12 @@ const TEXTS = {
     ready: "Bereit",
     heating: "Heizt auf",
     connected: "Verbunden",
+    useApp: "Roxy-App benutzen",
+    useAppHint: "Eingeschaltet gibt Home Assistant die Verbindung frei.",
+    until: (time) => `Home Assistant verbindet sich um ${time} Uhr wieder.`,
+    untilOff: "Home Assistant bleibt getrennt, bis du ausschaltest.",
+    scale: "Waage",
+    battery: "Akku",
     notReady: "Die Roxy ist in Home Assistant gerade nicht bereit.",
     beans: "Bohnen in der Mühle",
     newBeans: "Neue Bohnen",
@@ -79,6 +85,12 @@ const TEXTS = {
     ready: "Ready",
     heating: "Heating up",
     connected: "Connected",
+    useApp: "Use the Roxy app",
+    useAppHint: "While on, Home Assistant releases the connection.",
+    until: (time) => `Home Assistant reconnects at ${time}.`,
+    untilOff: "Home Assistant stays disconnected until you turn this off.",
+    scale: "Scale",
+    battery: "Battery",
     notReady: "The Roxy is not ready in Home Assistant right now.",
     beans: "Beans in the grinder",
     newBeans: "New beans",
@@ -152,6 +164,7 @@ const ICONS = {
   plus: "M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z",
   minus: "M19,13H5V11H19V13Z",
   edit: "M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z",
+  scale: "M8.46,15.06L7.05,16.47L5.68,15.1C4.82,16.21 4.24,17.54 4.06,19H6V21H2V20C2,15.16 5.44,11.13 10,10.2V8.2L2,5V3H22V5L14,8.2V10.2C18.56,11.13 22,15.16 22,20V21H18V19H19.94C19.76,17.54 19.18,16.21 18.32,15.1L16.95,16.47L15.54,15.06L16.91,13.68C15.8,12.82 14.46,12.24 13,12.06V14H11V12.06C9.54,12.24 8.2,12.82 7.09,13.68L8.46,15.06M12,18A2,2 0 0,1 14,20A2,2 0 0,1 12,22C11.68,22 11.38,21.93 11.12,21.79L7.27,20L11.12,18.21C11.38,18.07 11.68,18 12,18Z",
   info: "M13,9H11V7H13M13,17H11V11H13M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z",
 };
 
@@ -321,7 +334,7 @@ class RoxyBaristaCard extends HTMLElement {
 
   _receive(event) {
     if (event.type === "not_ready") {
-      this._barista = this._machine = this._live = null;
+      this._barista = this._machine = this._live = this._scale = null;
       this._render();
     } else if (event.type === "machine") {
       const brewing = this._machine?.brewing;
@@ -333,6 +346,10 @@ class RoxyBaristaCard extends HTMLElement {
         }, FINISH_MS);
       }
       this._renderHeader();
+      this._renderApp();
+    } else if (event.type === "scale") {
+      this._scale = event;
+      this._renderScale();
     } else if (event.type === "live") {
       this._takeLive(event);
     } else if (event.type === "barista") {
@@ -495,12 +512,12 @@ class RoxyBaristaCard extends HTMLElement {
     const style = document.createElement("style");
     style.textContent = STYLE;
     this._sections = Object.fromEntries(
-      ["header", "notice", "beans", "advice", "rate", "shot", "history"].map((name) => [
+      ["header", "notice", "scale", "app", "beans", "advice", "rate", "shot", "history"].map((name) => [
         name,
         el(name === "header" ? "header" : "section", { class: name }),
       ]),
     );
-    const { header, notice, beans, advice, rate, shot, history } = this._sections;
+    const { header, notice, scale, app, beans, advice, rate, shot, history } = this._sections;
     this.shadowRoot.addEventListener("pointerdown", (event) => {
       clearTimeout(this._releasing);
       this._pressed = Boolean(event.target.closest("button"));
@@ -512,6 +529,8 @@ class RoxyBaristaCard extends HTMLElement {
         {},
         header,
         notice,
+        scale,
+        app,
         el(
           "div",
           { class: "body" },
@@ -537,6 +556,8 @@ class RoxyBaristaCard extends HTMLElement {
     this._waiting = false;
     if (!this.shadowRoot) return;
     this._renderHeader();
+    this._renderScale();
+    this._renderApp();
     this._renderBeans();
     this._renderShot();
     this._renderRate();
@@ -568,6 +589,59 @@ class RoxyBaristaCard extends HTMLElement {
       icon("cup"),
       el("h2", {}, "Roxy"),
       machine && el("span", { class: `status ${state}`, role: "status" }, label),
+    );
+  }
+
+  /** Was die Waage gerade anzeigt. Ist sie aus, bleibt die Zeile weg. */
+  _renderScale() {
+    const scale = this._scale;
+    if (!scale?.connected) {
+      this._swap("scale");
+      return;
+    }
+    const time = scale.timer && `${Math.floor(scale.timer / 60)}:${String(Math.floor(scale.timer % 60)).padStart(2, "0")}`;
+    const facts = [
+      scale.flow !== null && `${this._number(scale.flow)} g/s`,
+      time,
+      scale.battery !== null && `${this._t.battery} ${scale.battery} %`,
+    ];
+    this._swap(
+      "scale",
+      icon("scale"),
+      el("h3", {}, this._t.scale),
+      el("strong", {}, scale.weight === null ? "–" : `${this._number(scale.weight)} g`),
+      el("span", { class: "facts" }, facts.filter(Boolean).join(" · ")),
+    );
+  }
+
+  /** Schalter für die Roxy-App: An heißt, Home Assistant gibt Maschine und Waage frei. */
+  _renderApp() {
+    const machine = this._machine;
+    if (!machine || !this._barista?.may_change) {
+      this._app = null;
+      this._swap("app");
+      return;
+    }
+    const { paused, resume_at: until } = machine;
+    // Die Maschine meldet sich oft. Nur neu bauen, was sich geändert hat, sonst ginge ein Klick verloren.
+    const app = JSON.stringify([paused, until, this._language]);
+    if (app === this._app) return;
+    this._app = app;
+    const time = until && new Date(until).toLocaleTimeString(this._language, { hour: "2-digit", minute: "2-digit" });
+    this._swap(
+      "app",
+      el(
+        "div",
+        {},
+        el("h3", { id: "app" }, this._t.useApp),
+        el("p", { class: "facts" }, !paused ? this._t.useAppHint : time ? this._t.until(time) : this._t.untilOff),
+      ),
+      this._button(
+        this._t.useApp,
+        () => this._do("release", { on: !paused }),
+        { class: "switch", key: "app", role: "switch", "aria-checked": String(paused), "aria-labelledby": "app" },
+        el("span"),
+      ),
     );
   }
 
@@ -1220,6 +1294,24 @@ section.notice {
   background: color-mix(in srgb, var(--warning) 16%, transparent);
 }
 
+section.scale {
+  flex-flow: row wrap; align-items: center; gap: 4px 10px; margin: 16px 16px 0; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 12px; font-variant-numeric: tabular-nums;
+}
+section.app {
+  flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; margin: 16px 16px 0;
+}
+.app h3 { color: var(--ink); font-size: 14px; }
+.app .facts { font-size: 12px; }
+.switch { flex: none; width: 52px; height: 32px; padding: 3px; border-radius: 16px; border: 1px solid var(--soft); }
+.switch span { display: block; width: 24px; height: 24px; border-radius: 50%; background: var(--soft); transition: transform .15s; }
+.switch[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
+.switch[aria-checked="true"] span { background: var(--on-accent); transform: translateX(20px); }
+@media (prefers-reduced-motion: reduce) { .switch span { transition: none; } }
+.scale .icon { color: var(--soft); }
+.scale strong { font-size: 20px; font-weight: 600; line-height: 1.3; }
+.scale .facts { margin-inline-start: auto; }
+
 .body { display: flex; flex-direction: column; gap: 24px; padding: 16px; }
 .column { display: contents; }
 section { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -1227,7 +1319,7 @@ section { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 @container (min-width: 760px) {
   .body { flex-direction: row; gap: 32px; padding: 20px 24px 24px; }
   header { padding: 20px 24px 0; }
-  section.notice { margin: 20px 24px 0; }
+  section.notice, section.scale, section.app { margin: 20px 24px 0; }
   .column { display: flex; flex-direction: column; gap: 28px; flex: 1 1 0; min-width: 0; }
   .column + .column { flex-grow: 1.35; }
   section { order: 0 !important; }

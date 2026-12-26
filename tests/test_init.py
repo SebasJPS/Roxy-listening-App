@@ -192,8 +192,14 @@ async def test_config_flow_user_scans_actively(hass: HomeAssistant) -> None:
 async def test_options_flow(hass: HomeAssistant) -> None:
     entry = MockConfigEntry(domain=DOMAIN, unique_id=ADDRESS, data={CONF_ADDRESS: ADDRESS})
     entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(entry, options={"scale": "11:22:33:44:55:66"})
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    assert result["step_id"] == "init"
+    assert result["type"] is FlowResultType.MENU
+    assert result["menu_options"] == ["settings", "scale"]
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "settings"}
+    )
+    assert result["step_id"] == "settings"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {
@@ -205,4 +211,5 @@ async def test_options_flow(hass: HomeAssistant) -> None:
     assert entry.options == {
         "pause_minutes": 10, "min_shot_seconds": 8, "ready_delta": 2,
         "dose_g": 20, "finer_is_smaller": False, "grind_step": 1,
+        "scale": "11:22:33:44:55:66",  # bleibt gewählt
     }

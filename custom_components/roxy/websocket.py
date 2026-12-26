@@ -1,7 +1,7 @@
 """Schnittstelle der Barista-Karte (WebSocket).
 
-Die Karte abonniert `roxy/subscribe` und bekommt drei Arten von Nachrichten: `machine`, `barista`
-und während eines Bezugs `live`. Alles andere sind Befehle, ihr Ergebnis kommt über das Abo zurück.
+Die Karte abonniert `roxy/subscribe` und bekommt vier Arten von Nachrichten: `machine`, `barista`,
+mit einer Waage `scale` und während eines Bezugs `live`. Alles andere sind Befehle, ihr Ergebnis kommt über das Abo zurück.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .advice import MAX_PRESSURE_BAR, Roast, Strength, Taste
 from .barista import Barista, NameTaken, Shot, async_current_barista
+from .bookoo import shown
 from .const import DOMAIN, MAX_GRIND
 from .coordinator import RoxyCoordinator
 
@@ -142,6 +143,9 @@ class _Feed:
         ]
         self._on_barista()
         self._on_machine()
+        if coordinator.scale is not None:
+            self._detach.append(coordinator.scale.async_add_listener(self._on_scale))
+            self._on_scale()
 
     def _release(self) -> None:
         self._coordinator = None
@@ -169,6 +173,7 @@ class _Feed:
         machine = {
             "connected": coordinator.connected,
             "paused": coordinator.paused,
+            "resume_at": (until := coordinator.paused_until) and until.isoformat(),
             "status": coordinator.connection.status,
             "hint": coordinator.connection.text(self._language),
             "ready": coordinator.ready,
@@ -183,6 +188,19 @@ class _Feed:
             self._send_live()
         else:
             self._sent = 0
+
+    @callback
+    def _on_scale(self) -> None:
+        scale = self._coordinator.scale
+        reading = scale.reading
+        self._send(
+            "scale",
+            connected=scale.connected,
+            weight=reading and shown(reading.weight),
+            flow=reading and shown(reading.flow),
+            timer=reading and shown(reading.timer),
+            battery=reading and reading.battery,
+        )
 
     def _send_live(self) -> None:
         """Neue Messpunkte schicken, nach einem Sprung die ganze Kurve."""
@@ -294,6 +312,28 @@ def _command(
     return decorate
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/release",
+        vol.Required("entry_id"): str,
+        vol.Required("on"): bool,
+    }
+)
+@callback
+def _release(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
+    """Verbindung für die Roxy-App freigeben oder zurückholen."""
+    if (coordinator := _coordinator(hass, msg["entry_id"])) is None:
+        connection.send_error(msg["id"], "not_ready", "Roxy is not ready")
+        return
+    if not _may(hass, connection, coordinator, POLICY_CONTROL):
+        raise Unauthorized
+    if msg["on"]:
+        coordinator.async_pause()
+    else:
+        coordinator.async_resume()
+    connection.send_result(msg["id"])
+
+
 _SHOT = {vol.Required("shot"): int}
 _BEANS = {vol.Required("beans"): int}
 
@@ -364,6 +404,6 @@ def _delete_beans(barista: Barista, msg: dict[str, Any]) -> None:
 
 
 _COMMANDS = (
-    _subscribe, _shot, _rate, _move_shot, _delete_shot, _grind,
+    _subscribe, _release, _shot, _rate, _move_shot, _delete_shot, _grind,
     _add_beans, _select_beans, _update_beans, _delete_beans,
 )

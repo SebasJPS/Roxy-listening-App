@@ -27,6 +27,15 @@
       },
       "connection": {
         "default": "mdi:bluetooth-connect"
+      },
+      "scale_weight": {
+        "default": "mdi:scale"
+      },
+      "scale_flow": {
+        "default": "mdi:water"
+      },
+      "scale_timer": {
+        "default": "mdi:timer-outline"
       }
     },
     "text": {

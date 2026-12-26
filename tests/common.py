@@ -81,7 +81,7 @@ class FakeClient:
         self.notify[uuid](None, bytearray(line.encode()))
 
 
-async def setup_integration(hass: HomeAssistant):
+async def setup_integration(hass: HomeAssistant, options: dict | None = None):
     """Integration mit falscher Bluetooth-Verbindung einrichten."""
     clients: list[FakeClient] = []
 
@@ -91,7 +91,9 @@ async def setup_integration(hass: HomeAssistant):
         clients.append(c)
         return c
 
-    entry = MockConfigEntry(domain=DOMAIN, unique_id=ADDRESS, data={CONF_ADDRESS: ADDRESS})
+    entry = MockConfigEntry(
+        domain=DOMAIN, unique_id=ADDRESS, data={CONF_ADDRESS: ADDRESS}, options=options or {}
+    )
     entry.add_to_hass(hass)
     patches = [
         patch("custom_components.roxy.bluetooth.async_scanner_count", return_value=1),
