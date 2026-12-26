@@ -524,6 +524,16 @@ class Barista:
         return lambda: self._listeners.remove(update_callback)
 
     @callback
+    def async_options_updated(self) -> None:
+        self._fill_in_dose()
+        self._async_changed()
+
+    def _fill_in_dose(self) -> None:
+        """Die erste Angabe zum Siebgewicht gilt auch für frühere Bezüge, und dabei bleibt es."""
+        if (dose := self._entry.options.get(CONF_DOSE)) is not None:
+            self.shots = [s if s.dose_g is not None else replace(s, dose_g=dose) for s in self.shots]
+
+    @callback
     def async_update_listeners(self) -> None:
         for update_callback in list(self._listeners):
             update_callback()
@@ -564,6 +574,7 @@ class Barista:
             return
         self.beans, self.shots = beans, shots
         self._current, self._grind, self._next_shot = current, grind, next_shot
+        self._fill_in_dose()
 
     async def async_save(self) -> None:
         """Sofort speichern. Beim Neuladen liest der Nachfolger sonst den alten Stand."""

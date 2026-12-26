@@ -604,3 +604,27 @@ def test_beans_never_share_a_name(barista: Barista) -> None:
     barista.async_update_beans(barista.current.id, name="Bohnen 1")
     with pytest.raises(NameTaken):
         barista.async_update_beans(first.id, name=None)
+
+
+async def test_first_dose_stays_with_earlier_shots(
+    hass: HomeAssistant, entry: MockConfigEntry, barista: Barista
+) -> None:
+    """Nur die erste Angabe gilt rückwirkend, ein anderes Sieb danach nicht mehr."""
+    brew(barista, FITS)
+    hass.config_entries.async_update_entry(entry, options={"dose_g": 12})
+    barista.async_options_updated()
+    hass.config_entries.async_update_entry(entry, options={"dose_g": 9})
+    barista.async_options_updated()
+    assert barista.brew(barista.last_shot).setup.dose_g == 12
+    assert barista.shots[-1].dose_g == 12
+
+
+async def test_first_dose_while_unloaded(
+    hass: HomeAssistant, entry: MockConfigEntry, barista: Barista
+) -> None:
+    brew(barista, FITS)
+    await barista.async_save()
+    hass.config_entries.async_update_entry(entry, options={"dose_g": 12})
+    loaded = Barista(hass, entry)
+    await loaded.async_load()
+    assert loaded.shots[-1].dose_g == 12

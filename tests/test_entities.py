@@ -155,6 +155,16 @@ async def test_options_change_the_suggestion(hass: HomeAssistant, roxy: SimpleNa
     assert _state(hass, ADVICE) == "Grind finer: 12 → 12.5"
 
 
+async def test_changing_the_basket_keeps_earlier_doses(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    await _brew(hass, roxy, FITS)
+    for dose in (12, 9):
+        hass.config_entries.async_update_entry(roxy.entry, options={"dose_g": dose})
+        await hass.async_block_till_done()
+    assert [shot.dose_g for shot in roxy.entry.runtime_data.barista.shots] == [12]
+
+
 async def test_works_without_the_machine(hass: HomeAssistant, roxy: SimpleNamespace) -> None:
     """Getrunken wird oft erst, wenn die Maschine schon wieder aus ist."""
     await _brew(hass, roxy, FITS)

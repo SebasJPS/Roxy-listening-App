@@ -158,7 +158,7 @@ class RoxyCoordinator:
         self.ready = None
         self._update_ready()
         self._async_update_listeners()
-        self.barista.async_update_listeners()
+        self.barista.async_options_updated()
 
     # ------------------------------------------------------------------ Start/Stopp
 
