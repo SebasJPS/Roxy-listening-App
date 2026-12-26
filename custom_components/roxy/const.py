@@ -33,6 +33,8 @@ RECONNECT_MIN_S = 5.0
 RECONNECT_MAX_S = 60.0
 WAIT_FOR_ADVERTISEMENT_S = 60.0
 ADVERTISEMENT_POLL_S = 1.0
+# So lange vor einem Versuch muss die Maschine zuletzt gesendet haben, damit sie als „an“ gilt.
+SEEN_RECENTLY_S = 60.0
 # So lange darf die Maschine schweigen, bevor geprüft wird, ob die Verbindung noch besteht.
 SILENCE_S = 30.0
 

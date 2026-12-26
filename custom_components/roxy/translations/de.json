@@ -154,6 +154,35 @@
             "name": "Ausführlich"
           }
         }
+      },
+      "connection": {
+        "name": "Verbindungsstatus",
+        "state": {
+          "connecting": "Verbindet",
+          "connected": "Verbunden",
+          "no_data": "Verbunden, aber keine Werte",
+          "paused": "Für Roxy-App freigegeben",
+          "not_found": "Nicht gefunden",
+          "no_answer": "Keine Antwort",
+          "aborted": "Abgebrochen",
+          "no_slot": "Kein freier Bluetooth-Platz",
+          "refused": "Werte nicht abrufbar",
+          "failed": "Fehlgeschlagen"
+        },
+        "state_attributes": {
+          "text": {
+            "name": "Ausführlich"
+          },
+          "error": {
+            "name": "Fehlermeldung"
+          },
+          "signal": {
+            "name": "Signalstärke (dBm)"
+          },
+          "adapter": {
+            "name": "Bluetooth-Adapter"
+          }
+        }
       }
     },
     "switch": {

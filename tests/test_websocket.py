@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -78,6 +79,20 @@ async def test_before_the_first_shot(card: Card) -> None:
     assert (barista["current"], barista["grind"], barista["grind_step"]) == (1, None, 1.0)
     assert card.state["machine"]["connected"] is True
     assert card.state["machine"]["brewing"] is False
+
+
+async def test_card_explains_a_missing_connection(
+    hass: HomeAssistant, roxy: SimpleNamespace, card: Card
+) -> None:
+    assert (card.state["machine"]["status"], card.state["machine"]["hint"]) == ("connected", None)
+    with patch(
+        "custom_components.roxy.coordinator.bluetooth.async_ble_device_from_address",
+        return_value=None,
+    ):
+        roxy.clients[0].drop()
+        await card.sync()
+    assert card.state["machine"]["status"] == "not_found"
+    assert "schließe die Roxy-App" in card.state["machine"]["hint"]
 
 
 async def test_shot_appears(hass: HomeAssistant, roxy: SimpleNamespace, card: Card) -> None:

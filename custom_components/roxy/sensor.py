@@ -15,6 +15,7 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import (
+    EntityCategory,
     UnitOfMass,
     UnitOfPressure,
     UnitOfTemperature,
@@ -25,6 +26,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import RoxyConfigEntry
+from .connection import Status
 from .coordinator import ShotOrder
 from .entity import RoxyBaristaEntity, RoxyEntity
 from .protocol import RoxyState, ShotResult
@@ -177,6 +179,14 @@ LAST_SHOT_ATTRIBUTES = (
     "curve",
 )
 
+CONNECTION = SensorEntityDescription(
+    key="connection",
+    translation_key="connection",
+    device_class=SensorDeviceClass.ENUM,
+    entity_category=EntityCategory.DIAGNOSTIC,
+    options=[status.value for status in Status],
+)
+
 ADVICE = SensorEntityDescription(key="advice", translation_key="advice")
 
 SHOT_COUNT = SensorEntityDescription(
@@ -196,6 +206,7 @@ async def async_setup_entry(
     entities += [RoxyShotSensor(coordinator, d) for d in SHOT_SENSORS]
     entities.append(RoxyShotCountSensor(coordinator, SHOT_COUNT))
     entities.append(RoxyAdviceSensor(coordinator, ADVICE))
+    entities.append(RoxyConnectionSensor(coordinator, CONNECTION))
     async_add_entities(entities)
 
 
@@ -289,3 +300,23 @@ class RoxyAdviceSensor(RoxyBaristaEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         return {"text": self.coordinator.barista.text(self.hass.config.language)}
+
+
+class RoxyConnectionSensor(RoxyEntity, SensorEntity):
+    """Warum gerade Werte ankommen oder nicht: kurz als Zustand, ausführlich in den Attributen."""
+
+    _unrecorded_attributes = frozenset({"text", "error", "signal", "adapter"})
+
+    @property
+    def native_value(self) -> str:
+        return self.coordinator.connection.status
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        connection = self.coordinator.connection
+        return {
+            "text": connection.text(self.hass.config.language),
+            "error": connection.error,
+            "signal": connection.signal,
+            "adapter": connection.adapter,
+        }

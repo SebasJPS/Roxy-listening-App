@@ -98,6 +98,7 @@ Entitäts-IDs bei deutscher HA-Sprache (bei Englisch entsprechend `pressure`, `w
 | `binary_sensor.roxy_espresso_bezug_lauft` | Pumpe läuft |
 | `binary_sensor.roxy_espresso_bereit` | Heizer hat Zieltemperatur erreicht (Schwelle einstellbar); bleibt während des Bezugs an |
 | `binary_sensor.roxy_espresso_verbunden` | Bluetooth-Verbindung steht (= Maschine an) |
+| `sensor.roxy_espresso_verbindungsstatus` | warum gerade Werte ankommen oder nicht, mit Tipp, Fehlermeldung, Signalstärke und Adapter in den Attributen |
 | `sensor.roxy_espresso_letzter_bezug` | Zeitpunkt des letzten Bezugs, Attribute mit Zusammenfassung und Kurve (`curve.time_s/pressure/flow/weight/temp`), bleibt nach Neustart erhalten |
 | `sensor.roxy_espresso_letzter_bezug_dauer`, `…_gewicht`, `…_max_druck`, `…_bruhtemperatur` | Ergebnis des letzten Bezugs, bleibt nach Neustart erhalten |
 | `sensor.roxy_espresso_bezuge` | Zähler aller Bezüge, die HA mitbekommen hat |
@@ -192,10 +193,21 @@ Für die Kurve und die Bewertung nimmst du die [Karte](#seite-und-karte). Eigene
 ## Wenn es hakt
 
 - **Roxy wird nicht gefunden:** Roxy-App schließen (sie hält sonst die Verbindung), Maschine einschalten, Bluetooth-Reichweite prüfen. Ein ESPHome-Proxy direkt neben der Maschine hilft am meisten.
+- **Roxy ist eingerichtet, aber alle Werte sind „nicht verfügbar“:** Gefunden heißt noch nicht verbunden. Den Grund und was hilft zeigt die Seite „Roxy“, ausführlicher der Sensor „Verbindungsstatus“ unter *Diagnose* auf der Geräteseite:
+
+  | Verbindungsstatus | Bedeutung |
+  |---|---|
+  | Nicht gefunden | HA empfängt die Maschine nicht: aus, zu weit weg oder schon mit einem anderen Gerät verbunden, etwa der Roxy-App |
+  | Keine Antwort | Sie ist zu empfangen, antwortet aber nicht: Roxy-App schließen, Maschine aus- und einschalten, sonst einen Proxy näher heranstellen |
+  | Abgebrochen | Funkstörung oder zu große Entfernung |
+  | Kein freier Bluetooth-Platz | Adapter oder Proxy ist ausgelastet oder erreicht die Maschine nicht |
+  | Verbunden, aber keine Werte / Werte nicht abrufbar | Maschine aus- und einschalten, sonst Diagnosedaten herunterladen und den Fehler melden |
+  | Fehlgeschlagen | anderer Fehler, siehe Attribut „Fehlermeldung“ |
+
 - **Assist versteht „Kaffee zu sauer“ getippt, aber nicht gesprochen:** Die Spracherkennung „Speech-to-Phrase“ kennt nur feste Sätze. Trage die Sätze dort als eigene Befehle ein oder nimm Whisper oder die Home Assistant Cloud.
 - **Der Barista meint einen alten Bezug:** Er kennt nur Bezüge, bei denen HA verbunden war. War die Verbindung für die Roxy-App freigegeben, fehlen sie ihm.
 - **Werte fehlen, im Log steht „unvollständige Nachricht“:** Der Bluetooth-Adapter handelt keine größere MTU aus und schneidet die bis zu ~100 Byte langen Nachrichten ab. Mit BlueZ (HA OS) und ESPHome-Proxys passiert das normalerweise nicht.
-- **Diagnose:** *Geräte & Dienste → Roxy Espresso → ⋮ → Diagnosedaten herunterladen* enthält die letzten 30 Nachrichten, bis zu 1000 Zeilen der letzten Bezüge und die Angaben des Barista (Bohnen, Bezüge, Rückmeldungen). Ausführliche Logs:
+- **Diagnose:** *Geräte & Dienste → Roxy Espresso → ⋮ → Diagnosedaten herunterladen* enthält den Verbindungsstatus, die letzten 30 Nachrichten, bis zu 1000 Zeilen der letzten Bezüge und die Angaben des Barista (Bohnen, Bezüge, Rückmeldungen). Ausführliche Logs:
 
 ```yaml
 logger:
@@ -214,4 +226,4 @@ Die Tests spielen einen aufgezeichneten Bezug (`tests/roxy_replay.txt`, 24,9 s /
 
 So entsteht ein Rat: `protocol.py` liest die Nachrichten, `analysis.py` macht daraus Kennzahlen, `advice.py` wählt nach festen Regeln einen Vorschlag, `phrases.py` formuliert ihn. Diese vier kommen ohne Home Assistant aus. `barista.py` merkt sich Bohnen, Bezüge und Rückmeldungen, `voice.py` versteht die Sätze, `intent.py` und `llm.py` sind der Zugang für Sprachmodelle.
 
-Die Karte liegt als einfaches JavaScript ohne Bibliotheken und ohne Build in `frontend/roxy-barista-card.js`. `dashboard.py` liefert sie aus und legt die Seite in der Seitenleiste an, `websocket.py` versorgt sie mit Daten.
+Die Karte liegt als einfaches JavaScript ohne Bibliotheken und ohne Build in `frontend/roxy-barista-card.js`. `dashboard.py` liefert sie aus und legt die Seite in der Seitenleiste an, `websocket.py` versorgt sie mit Daten. `connection.py` ordnet ein, warum eine Verbindung scheitert.
