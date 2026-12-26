@@ -169,6 +169,8 @@ class _Feed:
         machine = {
             "connected": coordinator.connected,
             "paused": coordinator.paused,
+            "status": coordinator.connection.status,
+            "hint": coordinator.connection.text(self._language),
             "ready": coordinator.ready,
             "brewing": state.brewing,
             "heater": state.temp_heater and round(state.temp_heater),

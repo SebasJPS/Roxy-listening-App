@@ -220,7 +220,9 @@ def _seen(seconds_from_now: float) -> Any:
     """Die Maschine bietet sich zuletzt zu dieser Zeit zum Verbinden an."""
     return patch(
         f"{COORDINATOR}.bluetooth.async_last_service_info",
-        return_value=SimpleNamespace(time=time.monotonic() + seconds_from_now),
+        return_value=SimpleNamespace(
+            time=time.monotonic() + seconds_from_now, rssi=-60, source="proxy"
+        ),
     )
 
 

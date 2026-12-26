@@ -7,7 +7,9 @@
 
 const TEXTS = {
   de: {
-    off: "Aus",
+    off: "Aus oder nicht erreichbar",
+    connecting: "Verbindet",
+    noConnection: "Keine Verbindung",
     paused: "Für die Roxy-App freigegeben",
     brewing: "Bezug läuft",
     ready: "Bereit",
@@ -69,7 +71,9 @@ const TEXTS = {
     menu: "Menü öffnen",
   },
   en: {
-    off: "Off",
+    off: "Off or out of reach",
+    connecting: "Connecting",
+    noConnection: "No connection",
     paused: "Released for the Roxy app",
     brewing: "Brewing",
     ready: "Ready",
@@ -148,6 +152,7 @@ const ICONS = {
   plus: "M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z",
   minus: "M19,13H5V11H19V13Z",
   edit: "M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z",
+  info: "M13,9H11V7H13M13,17H11V11H13M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z",
 };
 
 /** DOM-Element bauen. Text landet immer als Textknoten, nie als HTML. */
@@ -490,12 +495,12 @@ class RoxyBaristaCard extends HTMLElement {
     const style = document.createElement("style");
     style.textContent = STYLE;
     this._sections = Object.fromEntries(
-      ["header", "beans", "advice", "rate", "shot", "history"].map((name) => [
+      ["header", "notice", "beans", "advice", "rate", "shot", "history"].map((name) => [
         name,
         el(name === "header" ? "header" : "section", { class: name }),
       ]),
     );
-    const { header, beans, advice, rate, shot, history } = this._sections;
+    const { header, notice, beans, advice, rate, shot, history } = this._sections;
     this.shadowRoot.addEventListener("pointerdown", (event) => {
       clearTimeout(this._releasing);
       this._pressed = Boolean(event.target.closest("button"));
@@ -506,6 +511,7 @@ class RoxyBaristaCard extends HTMLElement {
         "ha-card",
         {},
         header,
+        notice,
         el(
           "div",
           { class: "body" },
@@ -549,7 +555,14 @@ class RoxyBaristaCard extends HTMLElement {
       else if (machine.ready) [state, label] = ["ready", this._t.ready + degrees];
       else if (machine.heater !== null) [state, label] = ["heating", this._t.heating + degrees];
       else [state, label] = ["heating", this._t.connected];
+    } else if (machine?.status === "connecting") label = this._t.connecting;
+    else if (machine && machine.status !== "not_found") {
+      [state, label] = ["problem", this._t.noConnection];
     }
+    // Meist ist die Maschine einfach aus. Erklären muss das nur, wer sie noch nie verbunden hat.
+    const known = machine?.status === "not_found" && this._barista?.shots.length > 0;
+    const hint = known ? null : machine?.hint;
+    this._swap("notice", ...(hint ? [icon("info"), el("p", {}, hint)] : []));
     this._swap(
       "header",
       icon("cup"),
@@ -1197,9 +1210,15 @@ header .icon { width: 24px; height: 24px; }
 .status::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--line); flex: none; }
 .status.ready::before { background: var(--good); }
 .status.heating::before { background: var(--warning); }
+.status.problem::before { background: var(--danger); }
 .status.brewing::before { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .3; } }
 @media (prefers-reduced-motion: reduce) { .status::before { animation: none !important; } }
+
+section.notice {
+  flex-direction: row; margin: 16px 16px 0; padding: 12px; border-radius: 12px;
+  background: color-mix(in srgb, var(--warning) 16%, transparent);
+}
 
 .body { display: flex; flex-direction: column; gap: 24px; padding: 16px; }
 .column { display: contents; }
@@ -1208,6 +1227,7 @@ section { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 @container (min-width: 760px) {
   .body { flex-direction: row; gap: 32px; padding: 20px 24px 24px; }
   header { padding: 20px 24px 0; }
+  section.notice { margin: 20px 24px 0; }
   .column { display: flex; flex-direction: column; gap: 28px; flex: 1 1 0; min-width: 0; }
   .column + .column { flex-grow: 1.35; }
   section { order: 0 !important; }

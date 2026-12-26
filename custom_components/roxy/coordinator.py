@@ -26,6 +26,7 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
 from .barista import Barista
+from .connection import FAILURES, Connection, Status, describe, reason
 from .const import (
     ADVERTISEMENT_POLL_S,
     CONF_MIN_SHOT_SECONDS,
@@ -41,6 +42,7 @@ from .const import (
     READY_HYSTERESIS_C,
     RECONNECT_MAX_S,
     RECONNECT_MIN_S,
+    SEEN_RECENTLY_S,
     SHOT_UUID,
     SILENCE_S,
     TEMP_UUID,
@@ -77,6 +79,7 @@ class RoxyCoordinator:
         self.address = address
         self.parser = RoxyParser()
         self.connected = False
+        self.connection = Connection(Status.NOT_FOUND)
         self.paused_until: datetime | None = None
         self.ready: bool | None = None  # Heizer auf Temperatur
         self.last_shot: ShotResult | None = None
@@ -98,6 +101,10 @@ class RoxyCoordinator:
         self._client: BleakClientWithServiceCache | None = None
         self._connecting: asyncio.Task[BleakClientWithServiceCache] | None = None
         self._last_data = 0.0  # time.monotonic()
+        self._session_ended_at = 0.0  # time.monotonic()
+        self._reached = False  # Kam die letzte Verbindung zustande?
+        self._has_values = False  # Kamen in dieser Verbindung schon lesbare Werte?
+        self._unreadable: str | None = None  # letzte unlesbare Nachricht dieser Verbindung
         self._heard = True  # Kamen Daten, seit zuletzt eine stille Verbindung erneuert wurde?
         # Beendeter oder abgebrochener Bezug, der noch nicht gewertet ist
         self._pending_shot: ShotResult | None = None
@@ -215,6 +222,7 @@ class RoxyCoordinator:
             self.hass, timedelta(minutes=minutes), self._async_resume_timer
         )
         _LOGGER.info("Roxy: Verbindung für %s min freigegeben", minutes)
+        self.connection = Connection(Status.PAUSED)
         self._async_update_listeners()
 
     @callback
@@ -224,6 +232,8 @@ class RoxyCoordinator:
             self._resume_unsub()
             self._resume_unsub = None
         self.paused_until = None
+        if self.connection.status is Status.PAUSED:
+            self.connection = Connection(Status.CONNECTING)
         self._resume.set()
         self._advertised.set()
         self._async_update_listeners()
@@ -233,6 +243,49 @@ class RoxyCoordinator:
         self._resume_unsub = None
         self.async_resume()
 
+    # ------------------------------------------------------------------ Verbindungsstatus
+
+    @callback
+    def _async_set_status(self, status: Status, error: str | None = None) -> None:
+        """Verbindungsstatus ändern, bei Problemen mit dem Empfang in diesem Moment."""
+        if self.paused:
+            return  # bleibt „freigegeben“, auch wenn die Verbindung noch abgebaut wird
+        signal = adapter = None
+        if status in FAILURES and (info := self._last_service_info()) is not None:
+            signal = info.rssi
+            scanner = bluetooth.async_scanner_by_source(self.hass, info.source)
+            adapter = describe(scanner.name) if scanner is not None else None
+        connection = Connection(status, error, signal, adapter)
+        if connection != self.connection:
+            self.connection = connection
+            self._async_update_listeners()
+
+    @callback
+    def _async_attempt_failed(self, err: Exception, start: float, backoff: float) -> None:
+        """Gescheiterten Versuch einordnen und protokollieren, eine Störung nur einmal."""
+        expected = isinstance(err, _CONNECTION_ERRORS)
+        if self._reached:
+            status = Status.REFUSED
+        elif expected and not self._seen_before(start):
+            # HA kennt eine ausgeschaltete Maschine noch minutenlang. Das ist keine Störung.
+            status = Status.NOT_FOUND
+        else:
+            status = reason(err)
+        level = logging.DEBUG
+        if not expected:
+            level = logging.ERROR
+        elif status in FAILURES and self.connection.status not in FAILURES and not self.paused:
+            level = logging.WARNING
+        _LOGGER.log(
+            level,
+            "Roxy: keine Verbindung (%s: %r), neuer Versuch in %.0f s",
+            status,
+            err,
+            backoff,
+            exc_info=not expected,
+        )
+        self._async_set_status(status, describe(err))
+
     # ------------------------------------------------------------------ Verbindungsschleife
 
     def _ble_device(self) -> BLEDevice | None:
@@ -240,9 +293,16 @@ class RoxyCoordinator:
             self.hass, self.address, connectable=True
         )
 
+    def _last_service_info(self) -> bluetooth.BluetoothServiceInfoBleak | None:
+        return bluetooth.async_last_service_info(self.hass, self.address, connectable=True)
+
+    def _seen_before(self, start: float) -> bool:
+        """War die Maschine vor einem Versuch an? Was vor der letzten Trennung war, zählt nicht."""
+        return self._advertised_since(max(start - SEEN_RECENTLY_S, self._session_ended_at))
+
     def _advertised_since(self, start: float) -> bool:
         """Hat sich die Maschine seit `start` (time.monotonic()) zum Verbinden angeboten?"""
-        info = bluetooth.async_last_service_info(self.hass, self.address, connectable=True)
+        info = self._last_service_info()
         return info is not None and info.time > start
 
     async def _async_run(self) -> None:
@@ -255,6 +315,7 @@ class RoxyCoordinator:
             device = self._ble_device()
             if device is None:
                 # Maschine aus oder außer Reichweite: auf das nächste Advertisement warten.
+                self._async_set_status(Status.NOT_FOUND)
                 self._advertised.clear()
                 try:
                     async with asyncio.timeout(WAIT_FOR_ADVERTISEMENT_S):
@@ -263,6 +324,12 @@ class RoxyCoordinator:
                     pass
                 continue
 
+            start = time.monotonic()
+            if self.connection.status not in FAILURES:  # ein Grund bleibt bis zum Erfolg stehen
+                if self._seen_before(start):
+                    self._async_set_status(Status.CONNECTING)
+                elif self.connection.status is not Status.NOT_FOUND:
+                    self._async_set_status(Status.NOT_FOUND)
             try:
                 await self._async_session(device)
                 backoff = RECONNECT_MIN_S
@@ -270,14 +337,7 @@ class RoxyCoordinator:
                     # Maschine hat getrennt (meist: ausgeschaltet) – kurz warten
                     await asyncio.sleep(RECONNECT_MIN_S)
             except Exception as err:  # die Schleife muss jeden Fehler überleben
-                expected = isinstance(err, _CONNECTION_ERRORS)
-                _LOGGER.log(
-                    logging.DEBUG if expected else logging.ERROR,
-                    "Roxy: keine Verbindung (%r), neuer Versuch in %.0f s",
-                    err,
-                    backoff,
-                    exc_info=not expected,
-                )
+                self._async_attempt_failed(err, start, backoff)
                 await self._async_wait_for_retry(backoff)
                 backoff = min(backoff * 2, RECONNECT_MAX_S)
 
@@ -312,6 +372,7 @@ class RoxyCoordinator:
                 self._heard = True
                 self._async_handle_message(decode(data))
 
+        self._reached = False
         # Eigene Task, damit „Für Roxy-App freigeben“ auch einen laufenden Versuch abbrechen kann.
         self._connecting = self.hass.async_create_background_task(
             establish_connection(
@@ -332,6 +393,9 @@ class RoxyCoordinator:
         finally:
             self._connecting = None
         self._client = client
+        self._reached = True
+        self._has_values = False
+        self._unreadable = None
         # Fehlversuche in establish_connection können das Ende schon gemeldet haben.
         self._session_end.clear()
         clear_cache = False
@@ -346,6 +410,7 @@ class RoxyCoordinator:
                 raise
             _LOGGER.info("Roxy verbunden (%s)", self.address)
             self.connected = True
+            self.connection = Connection(Status.CONNECTED)
             self._async_update_listeners()
             await self._async_wait_for_session_end()
         finally:
@@ -372,6 +437,8 @@ class RoxyCoordinator:
                 async with asyncio.timeout(SILENCE_S):
                     await self._session_end.wait()
             except TimeoutError:
+                if not self._has_values:
+                    self._async_set_status(Status.NO_DATA, self._unreadable)
                 last = self._last_data
                 if (
                     self._heard
@@ -386,6 +453,7 @@ class RoxyCoordinator:
     def _async_session_ended(self) -> None:
         """Aufräumen, auch wenn beim Anmelden schon Daten kamen und es dann scheiterte."""
         self.connected = False
+        self._session_ended_at = time.monotonic()
         if self._pending_shot is not None and self._pending_shot.complete:
             self._async_finalize_shot()  # das Endgewicht kommt nicht mehr
         interrupted = self.parser.reset_live()
@@ -393,6 +461,8 @@ class RoxyCoordinator:
             self._async_hold_shot(interrupted, INTERRUPTED_GRACE_S, dt_util.utcnow())
         self._last_idle_update = None
         self._update_ready()
+        if not self.paused and self.connection.status not in FAILURES:
+            self.connection = Connection(Status.NOT_FOUND)  # meist wurde sie ausgeschaltet
         self._async_update_listeners()
 
     def _update_ready(self) -> bool:
@@ -422,6 +492,7 @@ class RoxyCoordinator:
         flags = self.parser.feed(msg)
 
         if flags & Update.INVALID:
+            self._unreadable = msg
             if msg.startswith("SHOT:") and not self._warned_truncated:
                 self._warned_truncated = True
                 _LOGGER.warning(
@@ -439,6 +510,10 @@ class RoxyCoordinator:
         if flags & Update.SHOT_ENDED and self.parser.last_shot is not None:
             self._async_hold_shot(self.parser.last_shot, FINALIZE_DELAY_S)
 
+        if flags & Update.DATA and not self._has_values:
+            self._has_values = True
+            if self.connection.status is Status.NO_DATA:
+                self.connection = Connection(Status.CONNECTED)
         ready_changed = self._update_ready()
         throttled = self._throttle_idle(msg)
         if flags & Update.DATA and (ready_changed or not throttled):

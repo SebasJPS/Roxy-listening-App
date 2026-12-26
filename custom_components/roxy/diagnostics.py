@@ -22,6 +22,7 @@ async def async_get_config_entry_diagnostics(
     return {
         "options": dict(entry.options),
         "connected": c.connected,
+        "connection": dataclasses.asdict(c.connection),
         "paused_until": c.paused_until.isoformat() if c.paused_until else None,
         "state": state,
         "last_shot": c.last_shot.summary() if c.last_shot else None,

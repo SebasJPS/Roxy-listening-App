@@ -24,6 +24,9 @@
     "sensor": {
       "advice": {
         "default": "mdi:lightbulb-outline"
+      },
+      "connection": {
+        "default": "mdi:bluetooth-connect"
       }
     },
     "text": {

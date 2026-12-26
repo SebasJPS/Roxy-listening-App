@@ -1,0 +1,265 @@
+"""Verbindungsstatus: Warum kommen gerade keine Werte an?"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Generator
+from contextlib import contextmanager
+import logging
+import time
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import patch
+
+from bleak.exc import BleakError
+from bleak_retry_connector import (
+    BleakAbortedError,
+    BleakConnectionError,
+    BleakNotFoundError,
+    BleakOutOfConnectionSlotsError,
+)
+import pytest
+from homeassistant.core import HomeAssistant
+
+from custom_components.roxy.connection import FAILURES, Connection, Status
+from custom_components.roxy.diagnostics import async_get_config_entry_diagnostics
+
+from .common import ADDRESS, FakeClient
+
+COORDINATOR = "custom_components.roxy.coordinator"
+STATUS = "sensor.roxy_espresso_connection_status"
+PRESSURE = "sensor.roxy_espresso_pressure"
+
+
+async def _wait_for(hass: HomeAssistant, status: str) -> dict[str, Any]:
+    try:
+        async with asyncio.timeout(1):
+            while hass.states.get(STATUS).state != status:
+                await asyncio.sleep(0.005)
+    except TimeoutError:
+        pytest.fail(f"{hass.states.get(STATUS).state} statt {status}")
+    return dict(hass.states.get(STATUS).attributes)
+
+
+@contextmanager
+def _machine(
+    error: Exception | None, *, seconds_ago: float | None = None
+) -> Generator[None]:
+    """Verbinden scheitert mit `error`. Die Maschine sendet weiter oder zuletzt vor Sekunden."""
+    off = None if seconds_ago is None else time.monotonic() - seconds_ago
+
+    def last_service_info(*args: Any, **kwargs: Any) -> SimpleNamespace:
+        return SimpleNamespace(time=off or time.monotonic(), rssi=-70, source="proxy")
+
+    with (
+        patch(f"{COORDINATOR}.bluetooth.async_last_service_info", last_service_info),
+        patch(f"{COORDINATOR}.ADVERTISEMENT_POLL_S", 0.01),
+        patch(
+            f"{COORDINATOR}.bluetooth.async_scanner_by_source",
+            return_value=SimpleNamespace(name="Küche"),
+        ),
+        patch(f"{COORDINATOR}.establish_connection", side_effect=error),
+    ):
+        yield
+
+
+async def test_connected(hass: HomeAssistant, roxy: SimpleNamespace) -> None:
+    assert hass.states.get(STATUS).state == "connected"
+    assert hass.states.get(STATUS).attributes["text"] is None
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        (BleakNotFoundError("Failed to connect after 4 attempt(s): TimeoutError"), "no_answer"),
+        (TimeoutError(), "no_answer"),
+        (BleakAbortedError("ESP_GATT_CONN_FAIL_ESTABLISH"), "aborted"),
+        (BleakOutOfConnectionSlotsError("no available connection slot"), "no_slot"),
+        (BleakConnectionError("org.bluez.Error.Failed"), "failed"),
+        (RuntimeError("kaputt"), "failed"),
+    ],
+)
+async def test_failed_attempt_shows_the_reason(
+    hass: HomeAssistant, roxy: SimpleNamespace, error: Exception, status: str
+) -> None:
+    """Die Maschine ist zu empfangen, aber die Verbindung scheitert."""
+    with _machine(error):
+        roxy.clients[0].drop()
+        shown = await _wait_for(hass, status)
+    assert shown["error"] == (str(error) or "TimeoutError")
+    assert (shown["signal"], shown["adapter"]) == (-70, "Küche")
+    assert shown["text"]
+    assert hass.states.get(PRESSURE).state == "unavailable"
+
+
+@pytest.mark.parametrize("error", [BleakNotFoundError("weg"), BleakOutOfConnectionSlotsError("x")])
+async def test_switched_off_is_no_failure(
+    hass: HomeAssistant,
+    roxy: SimpleNamespace,
+    caplog: pytest.LogCaptureFixture,
+    error: Exception,
+) -> None:
+    """HA kennt die Maschine nach dem Ausschalten noch minutenlang und versucht es weiter."""
+    seen = []
+    hass.bus.async_listen("state_changed", lambda event: seen.append(
+        event.data["new_state"].state) if event.data["entity_id"] == STATUS else None)
+    with _machine(error, seconds_ago=300):
+        roxy.clients[0].drop()
+        await _wait_for(hass, "not_found")
+        await asyncio.sleep(0.1)
+    await hass.async_block_till_done()
+    assert set(seen) == {"not_found"}
+    assert not [r for r in caplog.records if "Roxy" in r.message and r.levelno >= logging.WARNING]
+
+
+async def test_switched_off_shortly_after_connecting(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    """Empfangen wurde sie eben noch, aber seit der Trennung nicht mehr."""
+    attempts = []
+
+    async def off(*args: Any, **kwargs: Any) -> None:
+        attempts.append(hass.states.get(STATUS).state)
+        raise BleakConnectionError("weg")
+
+    with _machine(None, seconds_ago=3), patch(
+        f"{COORDINATOR}.establish_connection", side_effect=off
+    ):
+        roxy.clients[0].drop()
+        async with asyncio.timeout(1):
+            while len(attempts) < 3:
+                await asyncio.sleep(0.005)
+    assert set(attempts) == {"not_found"}
+
+
+async def test_never_received(hass: HomeAssistant, roxy: SimpleNamespace) -> None:
+    with patch(f"{COORDINATOR}.bluetooth.async_ble_device_from_address", return_value=None):
+        roxy.clients[0].drop()
+        assert "Roxy app" in (await _wait_for(hass, "not_found"))["text"]
+
+
+async def test_reason_stays_during_the_next_attempt(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    """Ein Versuch dauert bis zu einer Minute. So lange wäre der Grund sonst nicht zu sehen."""
+    with _machine(BleakNotFoundError("weg")):
+        roxy.clients[0].drop()
+        await _wait_for(hass, "no_answer")
+        started = asyncio.Event()
+
+        async def pending(*args: Any, **kwargs: Any) -> None:
+            started.set()
+            await asyncio.Event().wait()
+
+        with patch(f"{COORDINATOR}.establish_connection", side_effect=pending):
+            async with asyncio.timeout(1):
+                await started.wait()
+            assert hass.states.get(STATUS).state == "no_answer"
+            roxy.entry.runtime_data.async_pause()  # beendet den Versuch
+            assert hass.states.get(STATUS).state == "paused"
+    roxy.entry.runtime_data.async_resume()
+    assert (await _wait_for(hass, "connected"))["error"] is None
+
+
+async def test_ending_a_release_that_is_not_running(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    roxy.entry.runtime_data.async_resume()
+    assert hass.states.get(STATUS).state == "connected"
+
+
+async def test_first_attempt_shows_connecting(hass: HomeAssistant, roxy: SimpleNamespace) -> None:
+    async def pending(*args: Any, **kwargs: Any) -> None:
+        await asyncio.Event().wait()
+
+    with _machine(None), patch(f"{COORDINATOR}.establish_connection", side_effect=pending):
+        roxy.clients[0].drop()
+        await _wait_for(hass, "connecting")
+        roxy.entry.runtime_data.async_pause()
+
+
+async def test_values_refused(hass: HomeAssistant, roxy: SimpleNamespace) -> None:
+    async def fail(self: FakeClient, uuid: str, cb: Any) -> None:
+        raise BleakError("Characteristic was not found")
+
+    with patch.object(FakeClient, "start_notify", fail):
+        roxy.clients[0].drop()
+        assert "not found" in (await _wait_for(hass, "refused"))["error"]
+    await _wait_for(hass, "connected")
+
+
+async def test_failure_during_the_release_is_none(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    async def released(self: FakeClient, uuid: str, cb: Any) -> None:
+        roxy.entry.runtime_data.async_pause()
+        raise BleakError("getrennt")
+
+    with patch.object(FakeClient, "start_notify", released):
+        roxy.clients[0].drop()
+        await _wait_for(hass, "paused")
+        await asyncio.sleep(0.05)
+    assert hass.states.get(STATUS).state == "paused"
+
+
+async def test_connected_without_values(hass: HomeAssistant, roxy: SimpleNamespace) -> None:
+    with patch(f"{COORDINATOR}.SILENCE_S", 0.02):
+        roxy.clients[0].drop()
+        await _wait_for(hass, "no_data")
+        roxy.clients[1].send("TEMP:92;91;37;80;0")
+        assert hass.states.get(STATUS).state == "connected"
+        await asyncio.sleep(0.05)  # schweigt sie später, sind die letzten Werte ja da
+        assert hass.states.get(STATUS).state == "connected"
+
+
+async def test_unreadable_values(hass: HomeAssistant, roxy: SimpleNamespace) -> None:
+    """Abgeschnittene Nachrichten: Verbunden, aber alle Werte bleiben unbekannt."""
+    with patch(f"{COORDINATOR}.SILENCE_S", 0.02):
+        roxy.clients[0].drop()
+        await _wait_for(hass, "connected")
+        await asyncio.sleep(0)
+        while len(roxy.clients) < 2 or len(roxy.clients[1].notify) < 2:
+            await asyncio.sleep(0.005)
+        roxy.clients[1].send("SHOT:10;6;1.6")
+        assert (await _wait_for(hass, "no_data"))["error"] == "SHOT:10;6;1.6"
+
+
+async def test_one_warning_per_outage(
+    hass: HomeAssistant, roxy: SimpleNamespace, caplog: pytest.LogCaptureFixture
+) -> None:
+    with _machine(BleakNotFoundError("weg")) as _, patch(
+        f"{COORDINATOR}.RECONNECT_MAX_S", 0.01
+    ):
+        roxy.clients[0].drop()
+        await _wait_for(hass, "no_answer")
+        await asyncio.sleep(0.1)
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING and "Roxy" in r.message]
+    assert len(warnings) == 1
+    assert "weg" in warnings[0].message
+
+
+async def test_diagnostics_tell_the_reason_without_addresses(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    with _machine(BleakNotFoundError(f"ROXY - {ADDRESS}: weg, siehe 11_22_33_44_55_66")):
+        roxy.clients[0].drop()
+        await _wait_for(hass, "no_answer")
+        diagnostics = await async_get_config_entry_diagnostics(hass, roxy.entry)
+    assert diagnostics["connection"] == {
+        "status": "no_answer",
+        "error": "ROXY - **: weg, siehe **",
+        "signal": -70,
+        "adapter": "Küche",
+    }
+
+
+@pytest.mark.parametrize("language", ["de", "en"])
+def test_every_problem_is_explained(language: str) -> None:
+    for status in FAILURES | {Status.NOT_FOUND, Status.NO_DATA}:
+        assert Connection(status).text(language)
+
+
+def test_weak_signal_is_mentioned() -> None:
+    assert "−92 dBm" in Connection(Status.NO_ANSWER, signal=-92).text("de")
+    assert "dBm" not in Connection(Status.NO_ANSWER, signal=-60).text("de")
+    assert "dBm" not in Connection(Status.NO_SLOT, signal=-92).text("de")
