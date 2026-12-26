@@ -1,7 +1,7 @@
 """Schnittstelle der Barista-Karte (WebSocket).
 
 Die Karte abonniert `roxy/subscribe` und bekommt vier Arten von Nachrichten: `machine`, `barista`,
-mit einer Waage `scale` und während eines Bezugs `live`. Alles andere sind Befehle, ihr Ergebnis kommt über das Abo zurück.
+`scale` und während eines Bezugs `live`. Alles andere sind Befehle, ihr Ergebnis kommt über das Abo zurück.
 """
 
 from __future__ import annotations
@@ -145,7 +145,8 @@ class _Feed:
         self._on_machine()
         if coordinator.scale is not None:
             self._detach.append(coordinator.scale.async_add_listener(self._on_scale))
-            self._on_scale()
+        # Auch ohne Waage: Die Karte zeigt sonst weiter die Waage der vorigen Maschine.
+        self._on_scale()
 
     def _release(self) -> None:
         self._coordinator = None
@@ -192,10 +193,10 @@ class _Feed:
     @callback
     def _on_scale(self) -> None:
         scale = self._coordinator.scale
-        reading = scale.reading
+        reading = scale and scale.reading
         self._send(
             "scale",
-            connected=scale.connected,
+            connected=scale is not None and scale.connected,
             weight=reading and shown(reading.weight),
             flow=reading and shown(reading.flow),
             timer=reading and shown(reading.timer),

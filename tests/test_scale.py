@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, patch
 
 from bleak.exc import BleakError
 import pytest
+from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
@@ -25,11 +26,13 @@ from custom_components.roxy.bookoo import (
     is_scale,
     parse,
 )
+from custom_components.roxy.const import DOMAIN
 from custom_components.roxy.diagnostics import async_get_config_entry_diagnostics
 
-from .common import ADDRESS, FakeClient, setup_integration
+from .common import ADDRESS, FakeClient, MockConfigEntry, setup_integration
 
 SCALE_ADDRESS = "11:22:33:44:55:66"
+OTHER_ADDRESS = "AA:BB:CC:DD:EE:00"
 SCALE = "custom_components.roxy.scale"
 WEIGHT = "sensor.roxy_espresso_scale_weight"
 FLOW = "sensor.roxy_espresso_scale_flow"
@@ -366,6 +369,36 @@ async def test_card(hass: HomeAssistant, scale: SimpleNamespace, hass_ws_client:
     await _until(_is(hass, CONNECTED, "off"))
     await card.sync()
     assert card.state["scale"]["connected"] is False
+
+
+async def test_card_forgets_the_scale_of_another_machine(
+    hass: HomeAssistant, scale: SimpleNamespace, hass_ws_client: Any
+) -> None:
+    """Fällt die gezeigte Maschine weg, springt die Karte zur nächsten, hier einer ohne Waage."""
+    from .test_websocket import Card
+
+    other = MockConfigEntry(
+        domain=DOMAIN, unique_id=OTHER_ADDRESS, data={CONF_ADDRESS: OTHER_ADDRESS}
+    )
+    other.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(other.entry_id)
+    await _until(_is(hass, CONNECTED, "on"))
+    assert await async_setup_component(hass, "websocket_api", {})
+    card = Card(hass, await hass_ws_client(hass))
+    await card.call("subscribe", language="de")
+    scale.clients[0].show(28.73, 1.42, 24.94, 85)
+    await card.sync()
+    assert card.state["barista"]["entry_id"] == scale.entry.entry_id
+    assert card.state["scale"]["weight"] == 28.7
+
+    assert await hass.config_entries.async_unload(scale.entry.entry_id)
+    await card.sync()
+    assert card.state["barista"]["entry_id"] == other.entry_id
+    assert card.state["scale"] == {
+        "type": "scale", "connected": False, "weight": None, "flow": None, "timer": None,
+        "battery": None,
+    }
+    assert await hass.config_entries.async_unload(other.entry_id)
 
 
 async def test_diagnostics(hass: HomeAssistant, scale: SimpleNamespace) -> None:
