@@ -20,12 +20,14 @@ try:  # offizielles Paket (ab HA 2026.11) oder dessen Vorgänger
         MockConfigEntry,
         async_capture_events,
         async_fire_time_changed,
+        mock_restore_cache,
     )
 except ImportError:
     from pytest_homeassistant_custom_component.common import (
         MockConfigEntry,
         async_capture_events,
         async_fire_time_changed,
+        mock_restore_cache,
     )
 
 __all__ = [
@@ -37,6 +39,7 @@ __all__ = [
     "advance",
     "async_capture_events",
     "async_fire_time_changed",
+    "mock_restore_cache",
     "play",
     "pump_run",
     "setup_integration",

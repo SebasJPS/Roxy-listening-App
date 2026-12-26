@@ -207,14 +207,19 @@ class RoxyCoordinator:
     # ------------------------------------------------------------------ Pause für die App
 
     @callback
-    def async_pause(self, minutes: int | None = None) -> None:
+    def async_pause(self) -> None:
+        """Verbindung freigeben, so lange wie eingestellt."""
+        minutes = self.pause_minutes
+        self.async_pause_until(dt_util.utcnow() + timedelta(minutes=minutes) if minutes else None)
+
+    @callback
+    def async_pause_until(self, until: datetime | None) -> None:
         """Verbindung freigeben, damit sich die offizielle Roxy-App verbinden kann.
 
         Das gilt auch für die Waage: Sie nimmt ebenfalls nur eine Verbindung an.
         """
-        minutes = self.pause_minutes if minutes is None else minutes
         self.paused = True
-        self.paused_until = dt_util.utcnow() + timedelta(minutes=minutes) if minutes else None
+        self.paused_until = until
         self._resume.clear()
         self._session_end.set()
         if self._connecting is not None:
@@ -224,11 +229,11 @@ class RoxyCoordinator:
         if self._resume_unsub is not None:
             self._resume_unsub()
             self._resume_unsub = None
-        if minutes:
+        if until is not None:
             self._resume_unsub = async_call_later(
-                self.hass, timedelta(minutes=minutes), self._async_resume_timer
+                self.hass, until - dt_util.utcnow(), self._async_resume_timer
             )
-        _LOGGER.info("Roxy: Verbindung freigegeben (%s min, 0 = ohne Ende)", minutes)
+        _LOGGER.info("Roxy: Verbindung freigegeben bis %s", until or "auf Weiteres")
         self.connection = Connection(Status.PAUSED)
         self._async_update_listeners()
 

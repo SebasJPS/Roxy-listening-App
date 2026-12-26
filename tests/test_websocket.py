@@ -282,6 +282,7 @@ async def test_guests_may_look_but_not_change(
 
 async def test_release_for_the_app(hass: HomeAssistant, roxy: SimpleNamespace, card: Card) -> None:
     """Der Schalter auf der Karte ist derselbe wie „Für Roxy-App freigeben“."""
+    hass.config_entries.async_update_entry(roxy.entry, options={"pause_minutes": 5})
     await card.change("release", on=True)
     assert card.state["machine"]["paused"] is True
     assert card.state["machine"]["resume_at"] == roxy.entry.runtime_data.paused_until.isoformat()
@@ -293,7 +294,6 @@ async def test_release_for_the_app(hass: HomeAssistant, roxy: SimpleNamespace, c
 
 
 async def test_release_without_end(hass: HomeAssistant, roxy: SimpleNamespace, card: Card) -> None:
-    hass.config_entries.async_update_entry(roxy.entry, options={"pause_minutes": 0})
     await card.change("release", on=True)
     assert card.state["machine"]["resume_at"] is None
     await advance(hass, 24 * 3600)
@@ -308,6 +308,7 @@ async def test_release_ends_the_running_timer(
     hass: HomeAssistant, roxy: SimpleNamespace, card: Card
 ) -> None:
     """Erst befristet, dann ohne Ende freigegeben: Die alte Frist gilt nicht mehr."""
+    hass.config_entries.async_update_entry(roxy.entry, options={"pause_minutes": 5})
     await card.change("release", on=True)
     hass.config_entries.async_update_entry(roxy.entry, options={"pause_minutes": 0})
     await card.change("release", on=True)

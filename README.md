@@ -77,7 +77,7 @@ Nach der Einrichtung steht **Roxy** in der Seitenleiste. Dort findest du:
 - **Kurve** von Druck, Fluss und Gewicht, während des Bezugs live. In Grau liegt der letzte gute Bezug mit diesen Bohnen darunter. Fahre mit Maus oder Finger darüber, um Werte abzulesen.
 - **Bewertung und Rat**, auch nachträglich für frühere Bezüge.
 - **Bohnen und Mahlgrad** mit einem Tipp gewechselt oder verstellt.
-- **Schalter „Roxy-App benutzen“:** An gibt Home Assistant Maschine und Waage für die Apps frei, aus verbindet es sich wieder. Solange er an ist, zeichnet Home Assistant keine Bezüge auf.
+- **Schalter „Roxy-App benutzen“:** An gibt Home Assistant Maschine und Waage für die Apps frei, aus verbindet es sich wieder. Er bleibt an, bis du ihn ausschaltest, auch nach einem Neustart. Solange er an ist, zeichnet Home Assistant keine Bezüge auf.
 - **Verlauf** aller gespeicherten Bezüge mit Bohnen, Mahlgrad, Siebgewicht und Bewertung von damals. Hast du vergessen, die Bohnen zu wechseln, ordnest du den Bezug dort der richtigen Sorte zu.
 
 Dasselbe gibt es als Karte für deine eigenen Dashboards: *Karte hinzufügen* und nach „Roxy Barista“ suchen, oder als YAML:
@@ -121,7 +121,7 @@ Entitäts-IDs bei deutscher HA-Sprache (bei Englisch entsprechend `pressure`, `w
 | `event.roxy_espresso_bezug` | Ereignis `shot_finished` nach jedem Bezug, für Automationen |
 | `sensor.roxy_espresso_waage_gewicht`, `…_waage_fluss`, `…_waage_timer`, `…_waage_akku` | Anzeige der Waage (g, g/s, s, %), höchstens zweimal pro Sekunde; nur mit ausgewählter [Waage](#waage-von-bookoo) |
 | `binary_sensor.roxy_espresso_waage_verbunden` | Waage ist an und verbunden; klappt das Verbinden nicht, steht der Grund im Attribut `error` |
-| `switch.roxy_espresso_fur_roxy_app_freigeben` | trennt HA von Maschine und Waage, damit sich die Roxy-App verbinden kann; geht nach der eingestellten Zeit von selbst aus (auch als Schalter auf der Seite „Roxy“) |
+| `switch.roxy_espresso_fur_roxy_app_freigeben` | trennt HA von Maschine und Waage, damit sich die Roxy-App verbinden kann; bleibt an, bis du ihn ausschaltest oder die eingestellte Freigabedauer endet (auch als Schalter auf der Seite „Roxy“) |
 
 **Die IDs gelten, wenn du im Einrichtungsdialog weder Bereich noch eigenen Namen vergibst.** Setze den Bereich danach auf der Geräteseite, dann bleiben sie gleich. Sonst steht er in der ID, z. B. `sensor.kuche_roxy_espresso_druck`. Deine IDs findest du unter *Einstellungen → Geräte & Dienste → Entitäten*.
 
@@ -137,7 +137,7 @@ Bricht die Verbindung mitten im Bezug ab, läuft er nach dem Neuverbinden weiter
 
 - Home Assistant 2025.3 oder neuer mit der **Bluetooth-Integration**.
 - Bluetooth in Reichweite der Maschine, das **aktive Verbindungen** kann: ein Bluetooth-Adapter am HA-Rechner oder ein **ESPHome-Bluetooth-Proxy** mit `active: true` in der Küche.
-- **Nur eine Verbindung:** Die Roxy nimmt immer nur einen Partner an. Solange HA verbunden ist, kommt die Roxy-App nicht an die Maschine. Dafür gibt es den Freigabe-Schalter.
+- **Nur eine Verbindung:** Die Roxy nimmt immer nur einen Partner an. Solange HA verbunden ist, kommt die Roxy-App nicht an die Maschine. Dafür gibt es den Freigabe-Schalter. Nutzt du meistens die App, lass ihn einfach an und schalte ihn nur aus, wenn HA mitlesen soll.
 
 ## Installation
 
@@ -159,7 +159,7 @@ Nach einem Neustart meldet HA die Roxy meist von selbst unter *Einstellungen →
 
 | Option | Standard | Wirkung |
 |---|---|---|
-| Freigabedauer für die Roxy-App | 5 min | so lange bleibt HA getrennt, wenn der Schalter eingeschaltet wird; 0 heißt: bis du ihn ausschaltest oder HA neu startet |
+| Freigabedauer für die Roxy-App | 0 min | 0 heißt: Der Freigabe-Schalter bleibt an, bis du ihn ausschaltest. Sonst holt sich HA die Verbindung nach dieser Zeit zurück |
 | Mindestdauer eines Bezugs | 5 s | kürzere Pumpenläufe (Spülen) zählen nicht |
 | Bereit-Schwelle | 1,5 °C | „bereit“, sobald der Heizer höchstens so weit unter dem Ziel liegt; geht erst 2 °C tiefer wieder aus |
 | Siebgewicht | 18 g | so viel Kaffee füllst du ein; daraus ergibt sich das Brühverhältnis |
