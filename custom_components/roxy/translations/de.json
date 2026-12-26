@@ -20,6 +20,12 @@
   "options": {
     "step": {
       "init": {
+        "menu_options": {
+          "settings": "Einstellungen",
+          "scale": "Waage"
+        }
+      },
+      "settings": {
         "data": {
           "pause_minutes": "Freigabedauer für die Roxy-App",
           "min_shot_seconds": "Mindestdauer eines Bezugs",
@@ -29,13 +35,30 @@
           "finer_is_smaller": "Kleinere Zahlen mahlen feiner"
         },
         "data_description": {
-          "pause_minutes": "So lange bleibt Home Assistant getrennt, nachdem der Freigabe-Schalter eingeschaltet wurde.",
+          "pause_minutes": "So lange bleibt Home Assistant getrennt, nachdem der Freigabe-Schalter eingeschaltet wurde. 0: bis du ihn selbst ausschaltest.",
           "min_shot_seconds": "Kürzere Pumpenläufe (z. B. Spülen) zählen nicht als Bezug.",
           "ready_delta": "Die Maschine gilt als bereit, wenn der Heizer höchstens so weit unter der Zieltemperatur liegt.",
           "dose_g": "So viel Kaffee füllst du ein. Daraus ergibt sich das Brühverhältnis.",
           "grind_step": "So weit verstellst du die Mühle für einen kleinen Schritt, z. B. 1 bei einer Mühle mit Rasten oder 0,25 bei einer stufenlosen Skala.",
           "finer_is_smaller": "Bei den meisten Mühlen ist das so. Ausschalten, wenn deine bei größeren Zahlen feiner mahlt."
         }
+      },
+      "scale": {
+        "title": "Waage",
+        "description": "Wähle deine Waage von BOOKOO (Themis Mini oder Themis Ultra). Home Assistant verbindet sich, sobald sie an ist, und zeigt Gewicht, Fluss, Timer und Akku. Die Waage nimmt nur eine Bluetooth-Verbindung an. Die BOOKOO-App kann sich deshalb nur verbinden, solange der Schalter „Für Roxy-App freigeben“ an ist.",
+        "data": {
+          "scale": "Waage"
+        }
+      }
+    },
+    "abort": {
+      "no_scale_found": "Keine Waage von BOOKOO gefunden. Schalte die Waage ein, schließe die BOOKOO-App und prüfe, ob die Waage in Reichweite deines Bluetooth-Adapters oder Proxys steht. Versuche es dann noch einmal."
+    }
+  },
+  "selector": {
+    "scale": {
+      "options": {
+        "none": "Keine Waage"
       }
     }
   },
@@ -49,6 +72,14 @@
       },
       "ready": {
         "name": "Bereit"
+      },
+      "scale_connected": {
+        "name": "Waage verbunden",
+        "state_attributes": {
+          "error": {
+            "name": "Fehlermeldung"
+          }
+        }
       }
     },
     "button": {
@@ -183,6 +214,18 @@
             "name": "Bluetooth-Adapter"
           }
         }
+      },
+      "scale_weight": {
+        "name": "Waage Gewicht"
+      },
+      "scale_flow": {
+        "name": "Waage Fluss"
+      },
+      "scale_timer": {
+        "name": "Waage Timer"
+      },
+      "scale_battery": {
+        "name": "Waage Akku"
       }
     },
     "switch": {

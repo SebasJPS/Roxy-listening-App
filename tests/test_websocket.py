@@ -16,6 +16,7 @@ from .common import REPLAY, advance, pump_run
 
 COARSE = pump_run(4.2)
 FITS = pump_run(7)
+RELEASE = "switch.roxy_espresso_release_for_roxy_app"
 
 
 class Card:
@@ -277,3 +278,38 @@ async def test_guests_may_look_but_not_change(
     answer = await guest.call("rate", entry_id=roxy.entry.entry_id, shot=1, taste="sour")
     assert answer["error"]["code"] == "unauthorized"
     assert roxy.entry.runtime_data.barista.taste is None
+
+
+async def test_release_for_the_app(hass: HomeAssistant, roxy: SimpleNamespace, card: Card) -> None:
+    """Der Schalter auf der Karte ist derselbe wie „Für Roxy-App freigeben“."""
+    await card.change("release", on=True)
+    assert card.state["machine"]["paused"] is True
+    assert card.state["machine"]["resume_at"] == roxy.entry.runtime_data.paused_until.isoformat()
+    assert hass.states.get(RELEASE).state == "on"
+    await card.change("release", on=False)
+    assert card.state["machine"]["paused"] is False
+    assert card.state["machine"]["resume_at"] is None
+    assert hass.states.get(RELEASE).state == "off"
+
+
+async def test_release_without_end(hass: HomeAssistant, roxy: SimpleNamespace, card: Card) -> None:
+    hass.config_entries.async_update_entry(roxy.entry, options={"pause_minutes": 0})
+    await card.change("release", on=True)
+    assert card.state["machine"]["resume_at"] is None
+    await advance(hass, 24 * 3600)
+    await card.sync()
+    assert card.state["machine"]["paused"] is True
+    assert hass.states.get(RELEASE).attributes["resume_at"] is None
+    await card.change("release", on=False)
+    assert card.state["machine"]["paused"] is False
+
+
+async def test_release_ends_the_running_timer(
+    hass: HomeAssistant, roxy: SimpleNamespace, card: Card
+) -> None:
+    """Erst befristet, dann ohne Ende freigegeben: Die alte Frist gilt nicht mehr."""
+    await card.change("release", on=True)
+    hass.config_entries.async_update_entry(roxy.entry, options={"pause_minutes": 0})
+    await card.change("release", on=True)
+    await advance(hass, 3600)
+    assert hass.states.get(RELEASE).state == "on"

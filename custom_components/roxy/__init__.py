@@ -7,11 +7,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ADDRESS, Platform
 from homeassistant.core import HassJob, HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.typing import ConfigType
 
 from .barista import Barista
-from .const import DOMAIN
+from .const import CONF_SCALE, DOMAIN
 from .coordinator import RoxyCoordinator
 from .dashboard import async_hide_panel, async_setup_card, async_show_panel
 from .voice import async_setup_voice
@@ -51,6 +51,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: RoxyConfigEntry) -> bool
 
     coordinator = RoxyCoordinator(hass, entry, address)
     await coordinator.barista.async_load()
+    if coordinator.scale is None:
+        _remove_scale_entities(hass, entry, address)
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # Erst nach den Plattformen starten, damit kein Bezug ohne Entitäten verloren geht.
@@ -80,4 +82,16 @@ async def async_remove_entry(hass: HomeAssistant, entry: RoxyConfigEntry) -> Non
 
 async def _async_options_updated(hass: HomeAssistant, entry: RoxyConfigEntry) -> None:
     """Geänderte Optionen übernehmen."""
+    scale = entry.runtime_data.scale
+    if entry.options.get(CONF_SCALE) != (scale and scale.address):
+        hass.config_entries.async_schedule_reload(entry.entry_id)
+        return
     entry.runtime_data.async_options_updated()
+
+
+def _remove_scale_entities(hass: HomeAssistant, entry: RoxyConfigEntry, address: str) -> None:
+    """Ohne Waage sollen ihre Entitäten nicht als „nicht verfügbar“ zurückbleiben."""
+    registry = er.async_get(hass)
+    for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if entity.unique_id.startswith(f"{address}_scale_"):
+            registry.async_remove(entity.entity_id)

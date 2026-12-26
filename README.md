@@ -4,7 +4,7 @@
 
 Eigene Integration, die sich per Bluetooth LE direkt mit der **Roxy Espresso** verbindet und die Live-Bezugsdaten in Home Assistant bereitstellt. Sagst du danach „Kaffee zu sauer“ oder „Kaffee zu verbrannt“, schlägt der Barista vor, was du am Mahlgrad oder am Profil ändern kannst. Dazu gibt es eine eigene Seite mit Kurve, Bewertung, Bohnen und Verlauf. Kein Display, keine Zusatz-Hardware außer Bluetooth in Reichweite. Die Integration **liest nur** und schreibt nie etwas an die Maschine.
 
-Protokoll, Parser-Logik und der Testbezug stammen aus [jeurgen/roxy-display](https://github.com/jeurgen/roxy-display) (MIT). Unabhängiges Hobbyprojekt, nicht mit dem Hersteller verbunden.
+Protokoll, Parser-Logik und der Testbezug stammen aus [jeurgen/roxy-display](https://github.com/jeurgen/roxy-display) (MIT), das Protokoll der Waage von [BOOKOO](https://github.com/BooKooCode/OpenSource) (MIT). Unabhängiges Hobbyprojekt, nicht mit den Herstellern verbunden.
 
 <a href="https://buymeacoffee.com/sebasbe"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="45"></a>
 
@@ -57,6 +57,19 @@ Der Barista führt für jede Sorte ein eigenes Gedächtnis: Röstung, Mahlgrad, 
 
 Auf der Seite „Roxy“ geht das per Antippen. Dort kannst du Sorten auch umbenennen und löschen. Beim Löschen verschwinden ihre Bezüge aus dem Verlauf.
 
+### Waage von BOOKOO
+
+Hast du eine **Themis Mini** oder **Themis Ultra**, zeigt Home Assistant auch, was die Waage misst: Gewicht, Fluss, Timer und Akku. Das Gewicht der Maschine ist nur berechnet, die Waage misst wirklich.
+
+1. Waage einschalten und die BOOKOO-App schließen.
+2. *Geräte & Dienste → Roxy Espresso → Konfigurieren → Waage* öffnen und die Waage auswählen.
+
+Danach verbindet sich Home Assistant von selbst, sobald die Waage an ist. Auf der Seite „Roxy“ steht dann oben ihre Anzeige. Ist die Waage aus, verschwindet die Zeile, und die Maschine läuft wie gewohnt weiter.
+
+- Die Waage nimmt nur **eine Verbindung** an. Für die BOOKOO-App schaltest du „Für Roxy-App freigeben“ ein, das gibt Maschine und Waage frei.
+- Home Assistant **liest nur**. Tarieren und Timer bedienst du an der Waage.
+- Der Barista rechnet weiterhin mit dem Gewicht der Maschine.
+
 ### Seite und Karte
 
 Nach der Einrichtung steht **Roxy** in der Seitenleiste. Dort findest du:
@@ -64,6 +77,7 @@ Nach der Einrichtung steht **Roxy** in der Seitenleiste. Dort findest du:
 - **Kurve** von Druck, Fluss und Gewicht, während des Bezugs live. In Grau liegt der letzte gute Bezug mit diesen Bohnen darunter. Fahre mit Maus oder Finger darüber, um Werte abzulesen.
 - **Bewertung und Rat**, auch nachträglich für frühere Bezüge.
 - **Bohnen und Mahlgrad** mit einem Tipp gewechselt oder verstellt.
+- **Schalter „Roxy-App benutzen“:** An gibt Home Assistant Maschine und Waage für die Apps frei, aus verbindet es sich wieder. Solange er an ist, zeichnet Home Assistant keine Bezüge auf.
 - **Verlauf** aller gespeicherten Bezüge mit Bohnen, Mahlgrad, Siebgewicht und Bewertung von damals. Hast du vergessen, die Bohnen zu wechseln, ordnest du den Bezug dort der richtigen Sorte zu.
 
 Dasselbe gibt es als Karte für deine eigenen Dashboards: *Karte hinzufügen* und nach „Roxy Barista“ suchen, oder als YAML:
@@ -105,7 +119,9 @@ Entitäts-IDs bei deutscher HA-Sprache (bei Englisch entsprechend `pressure`, `w
 | `sensor.roxy_espresso_letzter_bezug_dauer`, `…_gewicht`, `…_max_druck`, `…_bruhtemperatur` | Ergebnis des letzten Bezugs, bleibt nach Neustart erhalten |
 | `sensor.roxy_espresso_bezuge` | Zähler aller Bezüge, die HA mitbekommen hat |
 | `event.roxy_espresso_bezug` | Ereignis `shot_finished` nach jedem Bezug, für Automationen |
-| `switch.roxy_espresso_fur_roxy_app_freigeben` | trennt HA, damit sich die Roxy-App verbinden kann; geht nach der eingestellten Zeit von selbst aus |
+| `sensor.roxy_espresso_waage_gewicht`, `…_waage_fluss`, `…_waage_timer`, `…_waage_akku` | Anzeige der Waage (g, g/s, s, %), höchstens zweimal pro Sekunde; nur mit ausgewählter [Waage](#waage-von-bookoo) |
+| `binary_sensor.roxy_espresso_waage_verbunden` | Waage ist an und verbunden; klappt das Verbinden nicht, steht der Grund im Attribut `error` |
+| `switch.roxy_espresso_fur_roxy_app_freigeben` | trennt HA von Maschine und Waage, damit sich die Roxy-App verbinden kann; geht nach der eingestellten Zeit von selbst aus (auch als Schalter auf der Seite „Roxy“) |
 
 **Die IDs gelten, wenn du im Einrichtungsdialog weder Bereich noch eigenen Namen vergibst.** Setze den Bereich danach auf der Geräteseite, dann bleiben sie gleich. Sonst steht er in der ID, z. B. `sensor.kuche_roxy_espresso_druck`. Deine IDs findest du unter *Einstellungen → Geräte & Dienste → Entitäten*.
 
@@ -139,11 +155,11 @@ Nach einem Neustart meldet HA die Roxy meist von selbst unter *Einstellungen →
 
 ## Einstellungen
 
-*Geräte & Dienste → Roxy Espresso → Konfigurieren*
+*Geräte & Dienste → Roxy Espresso → Konfigurieren → Einstellungen*
 
 | Option | Standard | Wirkung |
 |---|---|---|
-| Freigabedauer für die Roxy-App | 5 min | so lange bleibt HA getrennt, wenn der Schalter eingeschaltet wird |
+| Freigabedauer für die Roxy-App | 5 min | so lange bleibt HA getrennt, wenn der Schalter eingeschaltet wird; 0 heißt: bis du ihn ausschaltest oder HA neu startet |
 | Mindestdauer eines Bezugs | 5 s | kürzere Pumpenläufe (Spülen) zählen nicht |
 | Bereit-Schwelle | 1,5 °C | „bereit“, sobald der Heizer höchstens so weit unter dem Ziel liegt; geht erst 2 °C tiefer wieder aus |
 | Siebgewicht | 18 g | so viel Kaffee füllst du ein; daraus ergibt sich das Brühverhältnis |
@@ -206,6 +222,7 @@ Für die Kurve und die Bewertung nimmst du die [Karte](#seite-und-karte). Eigene
   | Verbunden, aber keine Werte / Werte nicht abrufbar | Maschine aus- und einschalten, sonst Diagnosedaten herunterladen und den Fehler melden |
   | Fehlgeschlagen | anderer Fehler, siehe Attribut „Fehlermeldung“ |
 
+- **Waage wird nicht gefunden oder verbindet sich nicht:** Waage einschalten und die BOOKOO-App schließen, auch auf anderen Handys. Adapter oder Proxy brauchen neben der Maschine einen freien Verbindungsplatz. Woran es zuletzt lag, steht im Attribut „Fehlermeldung“ von „Waage verbunden“.
 - **Assist versteht „Kaffee zu sauer“ getippt, aber nicht gesprochen:** Die Spracherkennung „Speech-to-Phrase“ kennt nur feste Sätze. Trage die Sätze dort als eigene Befehle ein oder nimm Whisper oder die Home Assistant Cloud.
 - **Der Barista meint einen alten Bezug:** Er kennt nur Bezüge, bei denen HA verbunden war. War die Verbindung für die Roxy-App freigegeben, fehlen sie ihm.
 - **Werte fehlen, im Log steht „unvollständige Nachricht“:** Der Bluetooth-Adapter handelt keine größere MTU aus und schneidet die bis zu ~100 Byte langen Nachrichten ab. Mit BlueZ (HA OS) und ESPHome-Proxys passiert das normalerweise nicht.
@@ -228,7 +245,7 @@ Die Tests spielen einen aufgezeichneten Bezug (`tests/roxy_replay.txt`, 24,9 s /
 
 So entsteht ein Rat: `protocol.py` liest die Nachrichten, `analysis.py` macht daraus Kennzahlen, `advice.py` wählt nach festen Regeln einen Vorschlag, `phrases.py` formuliert ihn. Diese vier kommen ohne Home Assistant aus. `barista.py` merkt sich Bohnen, Bezüge und Rückmeldungen, `voice.py` versteht die Sätze, `intent.py` und `llm.py` sind der Zugang für Sprachmodelle.
 
-Die Karte liegt als einfaches JavaScript ohne Bibliotheken und ohne Build in `frontend/roxy-barista-card.js`. `dashboard.py` liefert sie aus und legt die Seite in der Seitenleiste an, `websocket.py` versorgt sie mit Daten. `connection.py` ordnet ein, warum eine Verbindung scheitert.
+Die Karte liegt als einfaches JavaScript ohne Bibliotheken und ohne Build in `frontend/roxy-barista-card.js`. `dashboard.py` liefert sie aus und legt die Seite in der Seitenleiste an, `websocket.py` versorgt sie mit Daten. `connection.py` ordnet ein, warum eine Verbindung scheitert. `bookoo.py` liest die Nachrichten der Waage, `scale.py` hält ihre Verbindung.
 
 ## Unterstützen
 

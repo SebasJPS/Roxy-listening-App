@@ -18,10 +18,11 @@ from homeassistant.config_entries import (
     OptionsFlow,
 )
 from homeassistant.const import CONF_ADDRESS
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import selector
 
 from .advice import Setup
+from .bookoo import is_scale
 from .const import (
     CONF_DOSE,
     CONF_FINER_IS_SMALLER,
@@ -29,6 +30,7 @@ from .const import (
     CONF_MIN_SHOT_SECONDS,
     CONF_PAUSE_MINUTES,
     CONF_READY_DELTA,
+    CONF_SCALE,
     DEFAULT_MIN_SHOT_SECONDS,
     DEFAULT_PAUSE_MINUTES,
     DEFAULT_READY_DELTA,
@@ -38,10 +40,20 @@ from .const import (
 )
 
 TITLE = "Roxy Espresso"
+NO_SCALE = "none"
 
 
 def _is_roxy(info: BluetoothServiceInfoBleak) -> bool:
     return info.name == DEVICE_NAME or SERVICE_UUID in info.service_uuids
+
+
+async def _async_scan(hass: HomeAssistant) -> None:
+    """Aktiv suchen: Passive Scanner sehen Name und Service-UUID womöglich nicht.
+
+    Ältere HA-Versionen kennen die Funktion nicht, dort sucht der Adapter von Haus aus aktiv.
+    """
+    if scan := getattr(bluetooth, "async_request_active_scan", None):
+        await scan(hass)
 
 
 class RoxyConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -90,11 +102,8 @@ class RoxyConfigFlow(ConfigFlow, domain=DOMAIN):
 
         self._collect_candidates()
         if not self._candidates:
-            # Passive Scanner sehen Name und Service-UUID womöglich nicht. Ältere HA-Versionen
-            # kennen die Funktion nicht, dort sucht der Adapter von Haus aus aktiv.
-            if scan := getattr(bluetooth, "async_request_active_scan", None):
-                await scan(self.hass)
-                self._collect_candidates()
+            await _async_scan(self.hass)
+            self._collect_candidates()
         if not self._candidates:
             return self.async_abort(reason="no_devices_found")
 
@@ -120,13 +129,70 @@ class RoxyConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class RoxyOptionsFlow(OptionsFlow):
-    """Einstellungen: Freigabe, Bezugserkennung, Bereit-Schwelle und Angaben für den Barista."""
+    """Einstellungen und Auswahl der Waage."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        return self.async_show_menu(step_id="init", menu_options=["settings", "scale"])
+
+    async def async_step_scale(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Waage aus den gefundenen Geräten wählen."""
+        options = dict(self.config_entry.options)
+        current = options.pop(CONF_SCALE, None)
         if user_input is not None:
-            return self.async_create_entry(data=user_input)
+            if (address := user_input[CONF_SCALE]) != NO_SCALE:
+                options[CONF_SCALE] = address
+            return self.async_create_entry(data=options)
+
+        found = self._scales()
+        if not found and current is None:
+            await _async_scan(self.hass)
+            found = self._scales()
+        if not found and current is None:
+            return self.async_abort(reason="no_scale_found")
+
+        if current is not None:  # auch wenn sie gerade aus ist
+            found.setdefault(current, "BOOKOO")
+        choices = [
+            selector.SelectOptionDict(value=NO_SCALE, label=NO_SCALE),
+            *(
+                selector.SelectOptionDict(value=address, label=f"{name} ({address})")
+                for address, name in found.items()
+            ),
+        ]
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_SCALE, default=current or next(iter(found))): (
+                    selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=choices,
+                            mode=selector.SelectSelectorMode.LIST,
+                            translation_key=CONF_SCALE,
+                        )
+                    )
+                )
+            }
+        )
+        return self.async_show_form(step_id="scale", data_schema=schema)
+
+    @callback
+    def _scales(self) -> dict[str, str]:
+        """Adresse und Name der Waagen, die sich gerade melden."""
+        return {
+            info.address: info.name
+            for info in async_discovered_service_info(self.hass, connectable=True)
+            if is_scale(info.name, info.service_uuids)
+        }
+
+    async def async_step_settings(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Freigabe, Bezugserkennung, Bereit-Schwelle und Angaben für den Barista."""
+        if user_input is not None:
+            return self.async_create_entry(data={**self.config_entry.options, **user_input})
 
         opts = self.config_entry.options
         setup = Setup()
@@ -137,7 +203,7 @@ class RoxyOptionsFlow(OptionsFlow):
                     default=opts.get(CONF_PAUSE_MINUTES, DEFAULT_PAUSE_MINUTES),
                 ): selector.NumberSelector(
                     selector.NumberSelectorConfig(
-                        min=1, max=120, step=1, unit_of_measurement="min",
+                        min=0, max=120, step=1, unit_of_measurement="min",
                         mode=selector.NumberSelectorMode.BOX,
                     )
                 ),
@@ -181,4 +247,4 @@ class RoxyOptionsFlow(OptionsFlow):
                 ): selector.BooleanSelector(),
             }
         )
-        return self.async_show_form(step_id="init", data_schema=schema)
+        return self.async_show_form(step_id="settings", data_schema=schema)

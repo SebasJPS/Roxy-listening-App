@@ -20,6 +20,12 @@
   "options": {
     "step": {
       "init": {
+        "menu_options": {
+          "settings": "Settings",
+          "scale": "Scale"
+        }
+      },
+      "settings": {
         "data": {
           "pause_minutes": "Release duration for the Roxy app",
           "min_shot_seconds": "Minimum shot duration",
@@ -29,13 +35,30 @@
           "finer_is_smaller": "Smaller numbers grind finer"
         },
         "data_description": {
-          "pause_minutes": "How long Home Assistant stays disconnected after the release switch is turned on.",
+          "pause_minutes": "How long Home Assistant stays disconnected after the release switch is turned on. 0: until you turn it off yourself.",
           "min_shot_seconds": "Shorter pump runs (e.g. flushing) are not counted as a shot.",
           "ready_delta": "The machine counts as ready when the heater is at most this far below the target temperature.",
           "dose_g": "How much coffee you put in the basket. The brew ratio is calculated from it.",
           "grind_step": "How far you turn the grinder for one small step, e.g. 1 if it clicks or 0.25 on a stepless scale.",
           "finer_is_smaller": "True for most grinders. Turn it off if yours grinds finer at larger numbers."
         }
+      },
+      "scale": {
+        "title": "Scale",
+        "description": "Choose your BOOKOO scale (Themis Mini or Themis Ultra). Home Assistant connects whenever it is switched on and shows its weight, flow, timer and battery. The scale accepts only one Bluetooth connection, so the BOOKOO app can only connect while the \"Release for Roxy app\" switch is on.",
+        "data": {
+          "scale": "Scale"
+        }
+      }
+    },
+    "abort": {
+      "no_scale_found": "No BOOKOO scale found. Switch the scale on, close the BOOKOO app and make sure the scale is in range of your Bluetooth adapter or proxy. Then try again."
+    }
+  },
+  "selector": {
+    "scale": {
+      "options": {
+        "none": "No scale"
       }
     }
   },
@@ -49,6 +72,14 @@
       },
       "ready": {
         "name": "Ready"
+      },
+      "scale_connected": {
+        "name": "Scale connected",
+        "state_attributes": {
+          "error": {
+            "name": "Error message"
+          }
+        }
       }
     },
     "button": {
@@ -183,6 +214,18 @@
             "name": "Bluetooth adapter"
           }
         }
+      },
+      "scale_weight": {
+        "name": "Scale weight"
+      },
+      "scale_flow": {
+        "name": "Scale flow"
+      },
+      "scale_timer": {
+        "name": "Scale timer"
+      },
+      "scale_battery": {
+        "name": "Scale battery"
       }
     },
     "switch": {

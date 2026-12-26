@@ -13,11 +13,7 @@ import time
 
 from bleak.backends.device import BLEDevice
 from bleak.exc import BleakError
-from bleak_retry_connector import (
-    BLEAK_RETRY_EXCEPTIONS,
-    BleakClientWithServiceCache,
-    establish_connection,
-)
+from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
 
 from homeassistant.components import bluetooth
 from homeassistant.config_entries import ConfigEntry
@@ -26,12 +22,14 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
 from .barista import Barista
+from .ble import CONNECTION_ERRORS, async_disconnect
 from .connection import FAILURES, Connection, Status, describe, reason
 from .const import (
     ADVERTISEMENT_POLL_S,
     CONF_MIN_SHOT_SECONDS,
     CONF_PAUSE_MINUTES,
     CONF_READY_DELTA,
+    CONF_SCALE,
     DEFAULT_MIN_SHOT_SECONDS,
     DEFAULT_PAUSE_MINUTES,
     DEFAULT_READY_DELTA,
@@ -49,11 +47,9 @@ from .const import (
     WAIT_FOR_ADVERTISEMENT_S,
 )
 from .protocol import RoxyParser, RoxyState, ShotResult, Update, decode
+from .scale import Scale
 
 _LOGGER = logging.getLogger(__name__)
-
-# Im Betrieb übliche Bluetooth-Fehler; alles andere wird als Fehler protokolliert.
-_CONNECTION_ERRORS = (*BLEAK_RETRY_EXCEPTIONS, OSError)
 
 ShotListener = Callable[[ShotResult, datetime], None]
 
@@ -80,7 +76,8 @@ class RoxyCoordinator:
         self.parser = RoxyParser()
         self.connected = False
         self.connection = Connection(Status.NOT_FOUND)
-        self.paused_until: datetime | None = None
+        self.paused = False
+        self.paused_until: datetime | None = None  # None: bis jemand sie beendet
         self.ready: bool | None = None  # Heizer auf Temperatur
         self.last_shot: ShotResult | None = None
         self.last_shot_at: datetime | None = None
@@ -92,6 +89,8 @@ class RoxyCoordinator:
         self._shot_listeners: list[tuple[ShotOrder, ShotListener]] = []
         self.barista = Barista(hass, entry)
         self.async_add_shot_listener(self.barista.async_add_shot)  # vor allen Entitäten
+        scale = entry.options.get(CONF_SCALE)
+        self.scale = Scale(hass, entry, scale) if scale else None
         self._task: asyncio.Task | None = None
         self._stopping = False
         self._advertised = asyncio.Event()
@@ -131,10 +130,6 @@ class RoxyCoordinator:
     @property
     def state(self) -> RoxyState:
         return self.parser.state
-
-    @property
-    def paused(self) -> bool:
-        return self.paused_until is not None
 
     # ------------------------------------------------------------------ Listener
 
@@ -181,6 +176,8 @@ class RoxyCoordinator:
         self._task = self.entry.async_create_background_task(
             self.hass, self._async_run(), f"roxy connection {self.address}"
         )
+        if self.scale is not None:
+            self.scale.async_start()
         return unsub
 
     async def async_stop(self) -> None:
@@ -190,6 +187,8 @@ class RoxyCoordinator:
         if self._resume_unsub is not None:
             self._resume_unsub()
             self._resume_unsub = None
+        if self.scale is not None:
+            await self.scale.async_stop()
         if self._task is not None:
             self._task.cancel()
             try:
@@ -209,19 +208,27 @@ class RoxyCoordinator:
 
     @callback
     def async_pause(self, minutes: int | None = None) -> None:
-        """Verbindung freigeben, damit sich die offizielle Roxy-App verbinden kann."""
+        """Verbindung freigeben, damit sich die offizielle Roxy-App verbinden kann.
+
+        Das gilt auch für die Waage: Sie nimmt ebenfalls nur eine Verbindung an.
+        """
         minutes = self.pause_minutes if minutes is None else minutes
-        self.paused_until = dt_util.utcnow() + timedelta(minutes=minutes)
+        self.paused = True
+        self.paused_until = dt_util.utcnow() + timedelta(minutes=minutes) if minutes else None
         self._resume.clear()
         self._session_end.set()
         if self._connecting is not None:
             self._connecting.cancel()
+        if self.scale is not None:
+            self.scale.async_release()
         if self._resume_unsub is not None:
             self._resume_unsub()
-        self._resume_unsub = async_call_later(
-            self.hass, timedelta(minutes=minutes), self._async_resume_timer
-        )
-        _LOGGER.info("Roxy: Verbindung für %s min freigegeben", minutes)
+            self._resume_unsub = None
+        if minutes:
+            self._resume_unsub = async_call_later(
+                self.hass, timedelta(minutes=minutes), self._async_resume_timer
+            )
+        _LOGGER.info("Roxy: Verbindung freigegeben (%s min, 0 = ohne Ende)", minutes)
         self.connection = Connection(Status.PAUSED)
         self._async_update_listeners()
 
@@ -231,11 +238,14 @@ class RoxyCoordinator:
         if self._resume_unsub is not None:
             self._resume_unsub()
             self._resume_unsub = None
+        self.paused = False
         self.paused_until = None
         if self.connection.status is Status.PAUSED:
             self.connection = Connection(Status.CONNECTING)
         self._resume.set()
         self._advertised.set()
+        if self.scale is not None:
+            self.scale.async_resume()
         self._async_update_listeners()
 
     @callback
@@ -263,7 +273,7 @@ class RoxyCoordinator:
     @callback
     def _async_attempt_failed(self, err: Exception, start: float, backoff: float) -> None:
         """Gescheiterten Versuch einordnen und protokollieren, eine Störung nur einmal."""
-        expected = isinstance(err, _CONNECTION_ERRORS)
+        expected = isinstance(err, CONNECTION_ERRORS)
         if self._reached:
             status = Status.REFUSED
         elif expected and not self._seen_before(start):
@@ -348,20 +358,6 @@ class RoxyCoordinator:
         while time.monotonic() - start < delay and not self._advertised_since(start):
             await asyncio.sleep(ADVERTISEMENT_POLL_S)
 
-    @staticmethod
-    async def _async_disconnect(client: BleakClientWithServiceCache, clear_cache: bool) -> None:
-        """Verbindung freigeben, auch wenn sie schon abgebrochen ist.
-
-        Unter Linux beendet erst das die Anmeldung für Nachrichten. Bliebe sie bestehen, käme
-        nach dem nächsten Verbinden jede Nachricht einmal mehr an.
-        """
-        try:
-            await client.disconnect()
-        except _CONNECTION_ERRORS as err:
-            _LOGGER.debug("Roxy: Trennen fehlgeschlagen (%r)", err)
-        if clear_cache:
-            await client.clear_cache()  # erst jetzt: Es löscht das Gerät in BlueZ.
-
     async def _async_session(self, device: BLEDevice) -> None:
         def _on_disconnect(_client: BleakClientWithServiceCache) -> None:
             self._session_end.set()
@@ -419,7 +415,7 @@ class RoxyCoordinator:
             # Eigene Task: Das Entladen darf das Trennen nicht abbrechen, HA wartet darauf.
             await asyncio.shield(
                 self.entry.async_create_task(
-                    self.hass, self._async_disconnect(client, clear_cache), "roxy disconnect"
+                    self.hass, async_disconnect(client, clear_cache), "roxy disconnect"
                 )
             )
             _LOGGER.info("Roxy getrennt")

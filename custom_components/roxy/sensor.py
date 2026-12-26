@@ -1,4 +1,4 @@
-"""Sensoren: Live-Werte während des Bezugs, Temperaturen und Ergebnis des letzten Bezugs."""
+"""Sensoren: Live-Werte von Maschine und Waage, Temperaturen, Ergebnis des letzten Bezugs."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import (
+    PERCENTAGE,
     EntityCategory,
     UnitOfMass,
     UnitOfPressure,
@@ -26,9 +27,10 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import RoxyConfigEntry
+from .bookoo import Reading, shown
 from .connection import Status
 from .coordinator import ShotOrder
-from .entity import RoxyBaristaEntity, RoxyEntity
+from .entity import RoxyBaristaEntity, RoxyEntity, RoxyScaleEntity
 from .protocol import RoxyState, ShotResult
 
 
@@ -45,6 +47,13 @@ class RoxyShotDescription(SensorEntityDescription):
     """Wert des zuletzt abgeschlossenen Bezugs."""
 
     value_fn: Callable[[ShotResult, datetime], Any]
+
+
+@dataclass(frozen=True, kw_only=True)
+class RoxyScaleDescription(SensorEntityDescription):
+    """Wert der Waage."""
+
+    value_fn: Callable[[Reading], float | None]
 
 
 _TEMP = {
@@ -179,6 +188,43 @@ LAST_SHOT_ATTRIBUTES = (
     "curve",
 )
 
+SCALE_SENSORS: tuple[RoxyScaleDescription, ...] = (
+    RoxyScaleDescription(
+        key="scale_weight",
+        translation_key="scale_weight",
+        device_class=SensorDeviceClass.WEIGHT,
+        native_unit_of_measurement=UnitOfMass.GRAMS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        value_fn=lambda r: shown(r.weight),
+    ),
+    RoxyScaleDescription(
+        key="scale_flow",
+        translation_key="scale_flow",
+        native_unit_of_measurement="g/s",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        value_fn=lambda r: shown(r.flow),
+    ),
+    RoxyScaleDescription(
+        key="scale_timer",
+        translation_key="scale_timer",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.SECONDS,
+        suggested_display_precision=0,
+        value_fn=lambda r: shown(r.timer),
+    ),
+    RoxyScaleDescription(
+        key="scale_battery",
+        translation_key="scale_battery",
+        device_class=SensorDeviceClass.BATTERY,
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda r: r.battery,
+    ),
+)
+
 CONNECTION = SensorEntityDescription(
     key="connection",
     translation_key="connection",
@@ -207,6 +253,8 @@ async def async_setup_entry(
     entities.append(RoxyShotCountSensor(coordinator, SHOT_COUNT))
     entities.append(RoxyAdviceSensor(coordinator, ADVICE))
     entities.append(RoxyConnectionSensor(coordinator, CONNECTION))
+    if (scale := coordinator.scale) is not None:
+        entities += [RoxyScaleSensor(coordinator, scale, d) for d in SCALE_SENSORS]
     async_add_entities(entities)
 
 
@@ -320,3 +368,19 @@ class RoxyConnectionSensor(RoxyEntity, SensorEntity):
             "signal": connection.signal,
             "adapter": connection.adapter,
         }
+
+
+class RoxyScaleSensor(RoxyScaleEntity, SensorEntity):
+    """Was die Waage anzeigt, solange sie verbunden ist."""
+
+    entity_description: RoxyScaleDescription
+
+    @property
+    def available(self) -> bool:
+        return self.scale.connected
+
+    @property
+    def native_value(self) -> float | None:
+        if (reading := self.scale.reading) is None:
+            return None
+        return self.entity_description.value_fn(reading)

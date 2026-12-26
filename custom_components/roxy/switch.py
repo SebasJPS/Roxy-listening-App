@@ -23,7 +23,7 @@ async def async_setup_entry(
 
 
 class RoxyAppPauseSwitch(RoxyEntity, SwitchEntity):
-    """An = Home Assistant trennt sich, die App kann sich verbinden. Geht nach Ablauf selbst aus."""
+    """An = Home Assistant trennt sich, die App kann sich verbinden. Mit Frist geht es selbst aus."""
 
     @property
     def is_on(self) -> bool:
