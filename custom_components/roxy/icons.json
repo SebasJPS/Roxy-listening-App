@@ -1,0 +1,35 @@
+{
+  "entity": {
+    "button": {
+      "new_beans": {
+        "default": "mdi:seed-plus-outline"
+      }
+    },
+    "number": {
+      "grind": {
+        "default": "mdi:grain"
+      }
+    },
+    "select": {
+      "beans": {
+        "default": "mdi:seed"
+      },
+      "roast": {
+        "default": "mdi:fire"
+      },
+      "taste": {
+        "default": "mdi:coffee"
+      }
+    },
+    "sensor": {
+      "advice": {
+        "default": "mdi:lightbulb-outline"
+      }
+    },
+    "text": {
+      "beans_name": {
+        "default": "mdi:tag-outline"
+      }
+    }
+  }
+}

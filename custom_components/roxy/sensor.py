@@ -25,7 +25,8 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import RoxyConfigEntry
-from .entity import RoxyEntity
+from .coordinator import ShotOrder
+from .entity import RoxyBaristaEntity, RoxyEntity
 from .protocol import RoxyState, ShotResult
 
 
@@ -130,6 +131,7 @@ SHOT_SENSORS: tuple[RoxyShotDescription, ...] = (
         translation_key="last_shot_duration",
         device_class=SensorDeviceClass.DURATION,
         native_unit_of_measurement=UnitOfTime.SECONDS,
+        state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=1,
         value_fn=lambda shot, at: round(shot.duration_s, 1),
     ),
@@ -138,6 +140,7 @@ SHOT_SENSORS: tuple[RoxyShotDescription, ...] = (
         translation_key="last_shot_weight",
         device_class=SensorDeviceClass.WEIGHT,
         native_unit_of_measurement=UnitOfMass.GRAMS,
+        state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=1,
         value_fn=lambda shot, at: round(shot.weight_g, 1),
     ),
@@ -146,6 +149,7 @@ SHOT_SENSORS: tuple[RoxyShotDescription, ...] = (
         translation_key="last_shot_max_pressure",
         device_class=SensorDeviceClass.PRESSURE,
         native_unit_of_measurement=UnitOfPressure.BAR,
+        state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=1,
         value_fn=lambda shot, at: round(shot.max_pressure_bar, 1),
     ),
@@ -154,6 +158,7 @@ SHOT_SENSORS: tuple[RoxyShotDescription, ...] = (
         translation_key="last_shot_brew_temperature",
         device_class=SensorDeviceClass.TEMPERATURE,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=1,
         value_fn=lambda shot, at: (
             None if shot.avg_brew_temp_c is None else round(shot.avg_brew_temp_c, 1)
@@ -172,6 +177,8 @@ LAST_SHOT_ATTRIBUTES = (
     "curve",
 )
 
+ADVICE = SensorEntityDescription(key="advice", translation_key="advice")
+
 SHOT_COUNT = SensorEntityDescription(
     key="shot_count",
     translation_key="shot_count",
@@ -188,6 +195,7 @@ async def async_setup_entry(
     entities: list[SensorEntity] = [RoxyLiveSensor(coordinator, d) for d in LIVE_SENSORS]
     entities += [RoxyShotSensor(coordinator, d) for d in SHOT_SENSORS]
     entities.append(RoxyShotCountSensor(coordinator, SHOT_COUNT))
+    entities.append(RoxyAdviceSensor(coordinator, ADVICE))
     async_add_entities(entities)
 
 
@@ -227,7 +235,12 @@ class RoxyShotSensor(RoxyEntity, RestoreSensor):
                 for key in LAST_SHOT_ATTRIBUTES
                 if key in state.attributes
             }
-        self.async_on_remove(self.coordinator.async_add_shot_listener(self._on_shot))
+        order = (
+            ShotOrder.LAST_SHOT
+            if self.entity_description.key == "last_shot"
+            else ShotOrder.RESULT
+        )
+        self.async_on_remove(self.coordinator.async_add_shot_listener(self._on_shot, order))
 
     def _handle_update(self) -> None:
         """Nur bei einem neuen Bezug schreiben, nicht bei jedem Datenpaket."""
@@ -265,3 +278,14 @@ class RoxyShotCountSensor(RoxyEntity, RestoreSensor):
         self._attr_native_value += 1
         self.async_write_ha_state()
 
+
+class RoxyAdviceSensor(RoxyBaristaEntity, SensorEntity):
+    """Was der Barista zum letzten Bezug rät: kurz als Zustand, ausführlich im Attribut."""
+
+    @property
+    def native_value(self) -> str | None:
+        return self.coordinator.barista.headline(self.hass.config.language)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"text": self.coordinator.barista.text(self.hass.config.language)}

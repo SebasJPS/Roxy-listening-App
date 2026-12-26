@@ -6,6 +6,7 @@ from typing import Any
 
 import voluptuous as vol
 
+from homeassistant.components import bluetooth
 from homeassistant.components.bluetooth import (
     BluetoothServiceInfoBleak,
     async_discovered_service_info,
@@ -20,7 +21,11 @@ from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
+from .advice import Setup
 from .const import (
+    CONF_DOSE,
+    CONF_FINER_IS_SMALLER,
+    CONF_GRIND_STEP,
     CONF_MIN_SHOT_SECONDS,
     CONF_PAUSE_MINUTES,
     CONF_READY_DELTA,
@@ -83,12 +88,13 @@ class RoxyConfigFlow(ConfigFlow, domain=DOMAIN):
             self._abort_if_unique_id_configured()
             return self.async_create_entry(title=TITLE, data={CONF_ADDRESS: address})
 
-        configured = self._async_current_ids(include_ignore=False)
-        for info in async_discovered_service_info(self.hass, connectable=True):
-            if info.address in configured or not _is_roxy(info):
-                continue
-            self._candidates[info.address] = f"{info.name or TITLE} ({info.address})"
-
+        self._collect_candidates()
+        if not self._candidates:
+            # Passive Scanner sehen Name und Service-UUID womöglich nicht. Ältere HA-Versionen
+            # kennen die Funktion nicht, dort sucht der Adapter von Haus aus aktiv.
+            if scan := getattr(bluetooth, "async_request_active_scan", None):
+                await scan(self.hass)
+                self._collect_candidates()
         if not self._candidates:
             return self.async_abort(reason="no_devices_found")
 
@@ -99,6 +105,14 @@ class RoxyConfigFlow(ConfigFlow, domain=DOMAIN):
             ),
         )
 
+    @callback
+    def _collect_candidates(self) -> None:
+        """Gefundene Maschinen merken, die noch nicht eingerichtet sind."""
+        configured = self._async_current_ids(include_ignore=False)
+        for info in async_discovered_service_info(self.hass, connectable=True):
+            if info.address not in configured and _is_roxy(info):
+                self._candidates[info.address] = f"{TITLE} ({info.address})"
+
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> RoxyOptionsFlow:
@@ -106,7 +120,7 @@ class RoxyConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class RoxyOptionsFlow(OptionsFlow):
-    """Einstellungen: Pausendauer, Mindestdauer eines Bezugs, Bereit-Schwelle."""
+    """Einstellungen: Freigabe, Bezugserkennung, Bereit-Schwelle und Angaben für den Barista."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -115,6 +129,7 @@ class RoxyOptionsFlow(OptionsFlow):
             return self.async_create_entry(data=user_input)
 
         opts = self.config_entry.options
+        setup = Setup()
         schema = vol.Schema(
             {
                 vol.Required(
@@ -144,6 +159,26 @@ class RoxyOptionsFlow(OptionsFlow):
                         mode=selector.NumberSelectorMode.BOX,
                     )
                 ),
+                vol.Required(
+                    CONF_DOSE, default=opts.get(CONF_DOSE, setup.dose_g)
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=5, max=40, step=0.1, unit_of_measurement="g",
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                ),
+                vol.Required(
+                    CONF_GRIND_STEP, default=opts.get(CONF_GRIND_STEP, setup.grind_step)
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0.01, max=100, step="any",
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                ),
+                vol.Required(
+                    CONF_FINER_IS_SMALLER,
+                    default=opts.get(CONF_FINER_IS_SMALLER, setup.finer_is_smaller),
+                ): selector.BooleanSelector(),
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)

@@ -3,41 +3,31 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator, Callable
-from datetime import timedelta
+from collections.abc import Callable
+import time
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
+from bleak.exc import BleakError
 import pytest
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import STATE_OFF, STATE_ON
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP, STATE_OFF, STATE_ON
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import (
-    async_capture_events,
-    async_fire_time_changed,
-)
 
-from .test_init import REPLAY, FakeClient, _setup
+from custom_components.roxy.diagnostics import async_get_config_entry_diagnostics
 
+from .common import REPLAY, FakeClient, advance, async_capture_events, pump_run
+
+COORDINATOR = "custom_components.roxy.coordinator"
+BREWING = "binary_sensor.roxy_espresso_brewing"
 CONNECTED = "binary_sensor.roxy_espresso_connected"
 READY = "binary_sensor.roxy_espresso_ready"
 HEATER = "sensor.roxy_espresso_heater_temperature"
 LAST_SHOT = "sensor.roxy_espresso_last_shot"
+SHOT_EVENT = "event.roxy_espresso_shot"
 SHOTS = "sensor.roxy_espresso_shots"
-
-
-@pytest.fixture
-async def roxy(hass: HomeAssistant) -> AsyncGenerator[SimpleNamespace]:
-    """Eingerichtete Integration, die nach einem Abbruch sofort neu verbindet."""
-    with patch("custom_components.roxy.coordinator.RECONNECT_MIN_S", 0.01):
-        entry, clients, patches = await _setup(hass)
-        yield SimpleNamespace(entry=entry, clients=clients)
-        if entry.state is ConfigEntryState.LOADED:
-            assert await hass.config_entries.async_unload(entry.entry_id)
-        for p in patches:
-            p.stop()
 
 
 async def _wait_for(condition: Callable[[], bool]) -> None:
@@ -49,14 +39,9 @@ async def _wait_for(condition: Callable[[], bool]) -> None:
 async def _reconnect(hass: HomeAssistant, roxy: SimpleNamespace) -> None:
     """Verbindung bricht ab, die Integration verbindet sich neu."""
     count = len(roxy.clients)
-    await roxy.clients[-1].disconnect()
+    roxy.clients[-1].drop()
     await _wait_for(lambda: len(roxy.clients) == count + 1)
     await _wait_for(lambda: hass.states.get(CONNECTED).state == STATE_ON)
-
-
-async def _advance(hass: HomeAssistant, seconds: float) -> None:
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=seconds))
-    await hass.async_block_till_done()
 
 
 def _shot(time_ms: int, weight: float, *, pump: bool = True) -> str:
@@ -84,7 +69,7 @@ async def test_reconnects_after_any_error(
         await original(self, uuid, cb)
 
     with patch.object(FakeClient, "start_notify", fail_once):
-        await roxy.clients[0].disconnect()
+        roxy.clients[0].drop()
         await _wait_for(lambda: len(roxy.clients) == 3)
         await _wait_for(lambda: hass.states.get(CONNECTED).state == STATE_ON)
 
@@ -110,12 +95,224 @@ async def test_failed_attempt_does_not_end_next_session(
         sessions.append(client)
         return client
 
-    with patch("custom_components.roxy.coordinator.establish_connection", side_effect=connect):
-        await roxy.clients[0].disconnect()
+    with patch(f"{COORDINATOR}.establish_connection", side_effect=connect):
+        roxy.clients[0].drop()
         await _wait_for(lambda: bool(sessions))
         await asyncio.sleep(0.1)
     assert len(sessions) == 1
     assert hass.states.get(CONNECTED).state == STATE_ON
+
+
+async def test_lost_connection_is_released(hass: HomeAssistant, roxy: SimpleNamespace) -> None:
+    """Ohne disconnect() behält bleak die alte Anmeldung: Jede Nachricht käme dann doppelt an."""
+    await _reconnect(hass, roxy)
+    assert roxy.clients[0].released
+
+
+@pytest.mark.parametrize("released", [False, True])
+async def test_reload_waits_for_the_disconnect(
+    hass: HomeAssistant, roxy: SimpleNamespace, released: bool
+) -> None:
+    """Linux trennt erst nach 2 s. Bricht das Neuladen das ab, kommt danach alles doppelt an."""
+    client = roxy.clients[0]
+    started, finish = asyncio.Event(), asyncio.Event()
+
+    async def slow_disconnect() -> None:
+        started.set()
+        await finish.wait()
+        client.released = True
+
+    client.disconnect = slow_disconnect
+    async with asyncio.timeout(1):
+        if released:
+            roxy.entry.runtime_data.async_pause()
+            await started.wait()
+        reload = asyncio.create_task(hass.config_entries.async_reload(roxy.entry.entry_id))
+        await started.wait()
+        await asyncio.sleep(0.01)
+        assert not reload.done()
+        finish.set()
+        assert await reload
+    assert client.released
+
+
+async def test_disconnects_before_clearing_the_cache(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    """Andersherum löscht BlueZ das Gerät unter bleak weg, und dessen D-Bus-Verbindung bleibt offen."""
+    calls = []
+
+    async def fail(self, uuid, cb) -> None:
+        raise BleakError("veralteter Cache")
+
+    async def disconnect(self) -> None:
+        calls.append("disconnect")
+
+    async def clear_cache(self) -> None:
+        calls.append("clear_cache")
+
+    roxy.clients[0].drop()
+    with (
+        patch.object(FakeClient, "start_notify", fail),
+        patch.object(FakeClient, "clear_cache", clear_cache),
+        patch.object(FakeClient, "disconnect", disconnect),
+    ):
+        await _wait_for(lambda: "clear_cache" in calls)
+    assert calls == ["disconnect", "disconnect", "clear_cache"]  # alte und neue Verbindung
+
+
+async def test_late_packets_do_not_revive_the_shot(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    """Freigabe mitten im Bezug: Bis die Verbindung wirklich weg ist, kommen noch Daten an."""
+    client = roxy.clients[0]
+    client.send(_shot(0, 0))
+    client.send(_shot(20000, 25.0))
+    disconnect = client.disconnect
+
+    async def slow_disconnect() -> None:
+        client.send(_shot(20400, 25.5))
+        client.send(_shot(20800, 26.0))
+        await disconnect()
+
+    client.disconnect = slow_disconnect
+    roxy.entry.runtime_data.async_pause()
+    await hass.async_block_till_done()
+    await advance(hass, 61)
+    assert hass.states.get(SHOTS).state == "1"
+
+    roxy.entry.runtime_data.async_resume()
+    await _wait_for(lambda: len(roxy.clients) == 2)
+    await _wait_for(lambda: hass.states.get(CONNECTED).state == STATE_ON)
+    assert hass.states.get(BREWING).state == STATE_OFF
+    roxy.clients[1].send(_shot(0, 0))
+    roxy.clients[1].send(_shot(25000, 30.0, pump=False))
+    await advance(hass, 5)
+    assert hass.states.get(SHOTS).state == "2"
+    assert hass.states.get(LAST_SHOT).attributes["curve"]["time_s"] == [0.0]
+
+
+async def test_failed_subscription_during_a_shot_leaves_nothing_behind(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    """Beim Neuverbinden im Bezug kommen schon Daten, dann scheitert die zweite Anmeldung."""
+    original = FakeClient.start_notify
+    failing: list[FakeClient] = []
+
+    async def start_notify(self: FakeClient, uuid: str, cb: Callable) -> None:
+        await original(self, uuid, cb)
+        if len(self.notify) == 2 and not failing:
+            failing.append(self)
+            self.send(_shot(15000, 12.0))
+            raise BleakError("fehlgeschlagen")
+
+    with patch.object(FakeClient, "start_notify", start_notify):
+        roxy.clients[0].drop()
+        await _wait_for(lambda: len(roxy.clients) == 3)
+        await _wait_for(lambda: hass.states.get(CONNECTED).state == STATE_ON)
+    assert failing
+    assert hass.states.get(BREWING).state == STATE_OFF
+    await advance(hass, 61)
+    assert hass.states.get(SHOTS).state == "1"
+
+
+def _seen(seconds_from_now: float) -> Any:
+    """Die Maschine bietet sich zuletzt zu dieser Zeit zum Verbinden an."""
+    return patch(
+        f"{COORDINATOR}.bluetooth.async_last_service_info",
+        return_value=SimpleNamespace(time=time.monotonic() + seconds_from_now),
+    )
+
+
+@pytest.mark.parametrize("had_data", [True, False])
+async def test_connection_that_died_unnoticed_is_renewed(
+    hass: HomeAssistant, roxy: SimpleNamespace, had_data: bool
+) -> None:
+    """Keine Daten (mehr), aber die Maschine ist wieder frei: Die Trennung ging verloren."""
+    with patch(f"{COORDINATOR}.SILENCE_S", 0.02), _seen(60):
+        await _reconnect(hass, roxy)
+        if had_data:
+            roxy.clients[1].send(_temp(91))
+        await _wait_for(lambda: len(roxy.clients) == 3)
+        # Bleibt es auch danach still, wird nicht im Kreis neu verbunden.
+        await asyncio.sleep(0.2)
+    assert len(roxy.clients) == 3
+    assert hass.states.get(CONNECTED).state == STATE_ON
+
+
+async def test_silence_alone_does_not_end_the_connection(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    """Vielleicht schläft die Maschine nur: Solange sie verbunden ist, bietet sie sich nicht an."""
+    with patch(f"{COORDINATOR}.SILENCE_S", 0.02), _seen(-60):
+        await _reconnect(hass, roxy)
+        roxy.clients[1].send(_temp(91))
+        await asyncio.sleep(0.2)
+    assert len(roxy.clients) == 2
+
+
+async def test_connects_as_soon_as_the_machine_is_back(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    """Eingeschaltet während einer langen Pause zwischen zwei Versuchen."""
+    attempts = 0
+
+    async def off(*args: Any, **kwargs: Any) -> None:
+        nonlocal attempts
+        attempts += 1
+        raise BleakError("aus")
+
+    with patch(f"{COORDINATOR}.ADVERTISEMENT_POLL_S", 0.01):
+        with patch(f"{COORDINATOR}.establish_connection", side_effect=off), _seen(-60):
+            roxy.clients[0].drop()
+            await _wait_for(lambda: attempts == 7)  # nächster Versuch erst in 0,64 s
+        with _seen(60):
+            async with asyncio.timeout(0.3):
+                while len(roxy.clients) < 2:
+                    await asyncio.sleep(0.005)
+
+
+async def test_release_for_the_app_stops_a_running_attempt(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    """Sonst schnappt sich HA die Maschine, sobald sie an ist, obwohl die App dran wäre."""
+    started, cancelled = asyncio.Event(), asyncio.Event()
+
+    async def pending(*args: Any, **kwargs: Any) -> None:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    async with asyncio.timeout(1):
+        with patch(f"{COORDINATOR}.establish_connection", side_effect=pending):
+            roxy.clients[0].drop()
+            await started.wait()
+            roxy.entry.runtime_data.async_pause()
+            await cancelled.wait()
+        await asyncio.sleep(0.05)
+        assert len(roxy.clients) == 1
+        roxy.entry.runtime_data.async_resume()
+        while len(roxy.clients) < 2:
+            await asyncio.sleep(0.005)
+
+
+async def test_unloads_during_a_running_attempt(hass: HomeAssistant, roxy: SimpleNamespace) -> None:
+    started = asyncio.Event()
+
+    async def pending(*args: Any, **kwargs: Any) -> None:
+        started.set()
+        await asyncio.Event().wait()
+
+    async with asyncio.timeout(1):
+        with patch(f"{COORDINATOR}.establish_connection", side_effect=pending):
+            roxy.clients[0].drop()
+            await started.wait()
+            loop = roxy.entry.runtime_data._task
+            assert await hass.config_entries.async_unload(roxy.entry.entry_id)
+    assert loop.done()
 
 
 # ---------------------------------------------------------------------- Bereit
@@ -154,12 +351,12 @@ async def test_interrupted_shot_is_counted(
     roxy.clients[0].send(_shot(0, 0))
     roxy.clients[0].send(_shot(20000, 25.0))
     interrupted_at = dt_util.utcnow().replace(microsecond=0)
-    await roxy.clients[0].disconnect()
+    roxy.clients[0].drop()
     await hass.async_block_till_done()
     assert hass.states.get(SHOTS).state == "0"  # könnte noch weiterlaufen
 
     freezer.tick(61)
-    await _advance(hass, 0)
+    await advance(hass, 0)
     assert hass.states.get(SHOTS).state == "1"
     last = hass.states.get(LAST_SHOT)
     assert dt_util.parse_datetime(last.state) == interrupted_at
@@ -179,7 +376,7 @@ async def test_shot_continues_after_reconnect(hass: HomeAssistant, roxy: SimpleN
 
     roxy.clients[1].send(_shot(18000, 20.0))
     roxy.clients[1].send(_shot(25000, 28.7, pump=False))
-    await _advance(hass, 61)
+    await advance(hass, 61)
     assert hass.states.get(SHOTS).state == "1"
     last = hass.states.get(LAST_SHOT)
     assert last.attributes["duration_s"] == 25.0
@@ -202,7 +399,7 @@ async def test_other_shot_after_reconnect_is_not_merged(
     assert hass.states.get(SHOTS).state == "1"
     assert hass.states.get(LAST_SHOT).attributes["complete"] is False
     roxy.clients[1].send(_shot(28000, 30.0, pump=False))
-    await _advance(hass, 5)
+    await advance(hass, 5)
     assert hass.states.get(SHOTS).state == "2"
     assert hass.states.get(LAST_SHOT).attributes["curve"]["time_s"] == [15.0]
 
@@ -215,7 +412,7 @@ async def test_new_shot_after_interrupted_one(hass: HomeAssistant, roxy: SimpleN
     roxy.clients[1].send(_shot(0, 0))
     assert hass.states.get(SHOTS).state == "1"
     roxy.clients[1].send(_shot(30000, 30.0, pump=False))
-    await _advance(hass, 61)
+    await advance(hass, 61)
     assert hass.states.get(SHOTS).state == "2"
     assert hass.states.get(LAST_SHOT).attributes["curve"]["time_s"] == [0.0]
 
@@ -228,6 +425,20 @@ async def test_shot_survives_reload_before_final_weight(
     assert await hass.config_entries.async_reload(roxy.entry.entry_id)
     await hass.async_block_till_done()
     assert hass.states.get(SHOTS).state == "1"
+
+
+async def test_shot_survives_shutdown_before_final_weight(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    """HA sichert die Zustände gleich zu Beginn des Herunterfahrens."""
+    saved: list[str] = []
+    hass.bus.async_listen_once(
+        EVENT_HOMEASSISTANT_STOP, callback(lambda _: saved.append(hass.states.get(SHOTS).state))
+    )
+    roxy.clients[0].send(_shot(0, 0))
+    roxy.clients[0].send(_shot(25000, 28.7, pump=False))
+    await hass.async_stop(force=True)
+    assert saved == ["1"]
 
 
 async def test_finished_shot_counts_when_machine_disconnects(
@@ -244,7 +455,7 @@ async def test_finished_shot_counts_when_machine_disconnects(
 async def test_shot_details_survive_reload(hass: HomeAssistant, roxy: SimpleNamespace) -> None:
     for line in REPLAY:
         roxy.clients[0].send(line)
-    await _advance(hass, 5)
+    await advance(hass, 5)
     before = hass.states.get(LAST_SHOT)
     assert before.attributes["curve"]["pressure"]
 
@@ -253,6 +464,81 @@ async def test_shot_details_survive_reload(hass: HomeAssistant, roxy: SimpleName
     after = hass.states.get(LAST_SHOT)
     assert after.state == before.state
     assert after.attributes == before.attributes
+
+
+async def test_results_are_up_to_date_when_automations_start(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    """HA startet Automationen schon beim Schreiben des auslösenden Zustands.
+
+    Beim Ereignis und bei „Letzter Bezug“ müssen die anderen Werte deshalb schon stimmen.
+    """
+    seen: dict[str, tuple[str, ...]] = {}
+
+    @callback
+    def on_change(event: Event) -> None:
+        if (entity_id := event.data["entity_id"]) in (SHOT_EVENT, LAST_SHOT):
+            seen[entity_id] = tuple(
+                hass.states.get(f"sensor.roxy_espresso_{key}").state
+                for key in ("last_shot_duration", "last_shot_weight", "last_shot_max_pressure", "shots")
+            )
+
+    hass.bus.async_listen("state_changed", on_change)
+    for duration, weight in ((20, 20.0), (30, 33.0)):
+        roxy.clients[0].send(_shot(0, 0))
+        roxy.clients[0].send(_shot(duration * 1000, weight, pump=False))
+        await advance(hass, 5)
+    assert seen == {
+        SHOT_EVENT: ("30.0", "33.0", "6.0", "2"),
+        LAST_SHOT: ("30.0", "33.0", "6.0", "2"),
+    }
+
+
+# ---------------------------------------------------------------------- Was als Bezug zählt
+
+
+@pytest.mark.parametrize(
+    ("run", "counts"),
+    [
+        (pump_run(7, 36), True),
+        (pump_run(1.2, 36), True),  # viel zu grob gemahlen, aber Kaffee
+        (pump_run(4, 160, flow=3, seconds=55), True),  # Café Crème
+        (pump_run(9.8, 3, flow=0.3, seconds=40), True),  # viel zu fein, es kommt kaum etwas
+        (pump_run(0.2, 0, flow=4.4, seconds=10), False),  # Spülen
+        (pump_run(0.3, 150, flow=5, seconds=30), False),  # Heißwasser
+        (pump_run(9.5, 0, flow=0.2, seconds=10), False),  # Rückspülen mit Blindsieb
+    ],
+)
+async def test_only_coffee_counts_as_shot(
+    hass: HomeAssistant, roxy: SimpleNamespace, run: list[str], counts: bool
+) -> None:
+    """Spülen, Rückspülen und Heißwasser dürfen den letzten Kaffee nicht überschreiben."""
+    for line in run:
+        roxy.clients[0].send(line)
+    await advance(hass, 5)
+    assert hass.states.get(SHOTS).state == str(int(counts))
+    assert (hass.states.get(SHOT_EVENT).state != "unknown") is counts
+
+
+async def test_pump_pause_does_not_split_the_shot(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    """Blooming: Nach dem Füllen ruht die Pumpe länger, als auf das Endgewicht gewartet wird."""
+    now = 100.0
+    roxy.entry.runtime_data.parser.clock = lambda: now
+    roxy.clients[0].send(_shot(0, 0))
+    now += 8
+    roxy.clients[0].send(_shot(8000, 0, pump=False))
+    await advance(hass, 5)
+    assert hass.states.get(SHOTS).state == "0"
+    now += 12
+    roxy.clients[0].send(_shot(20000, 0))
+    roxy.clients[0].send(_shot(45000, 36.0, pump=False))
+    await advance(hass, 5)
+    assert hass.states.get(SHOTS).state == "1"
+    last = hass.states.get(LAST_SHOT)
+    assert last.attributes["complete"] is True
+    assert last.attributes["curve"]["time_s"] == [0.0, 20.0]
 
 
 # ---------------------------------------------------------------------- Datenmenge
@@ -276,6 +562,27 @@ async def test_idle_temperatures_are_throttled(
     roxy.clients[0].send(_temp(91.5))
     await hass.async_block_till_done()
     assert heater_changes() == ["91.0", "91.5"]
+
+
+async def test_diagnostics_keep_the_raw_shots(hass: HomeAssistant, roxy: SimpleNamespace) -> None:
+    """Auch wenn danach gespült wurde und viele Temperaturen kamen."""
+    flush = [_shot(0, 0), _shot(3000, 0, pump=False)]
+    for line in (*REPLAY, *flush, *[_temp(91)] * 50):
+        roxy.clients[0].send(line)
+    diagnostics = await async_get_config_entry_diagnostics(hass, roxy.entry)
+    shot = [line for line in REPLAY if line.startswith("SHOT:")]
+    assert diagnostics["raw_shots"] == [*shot, *flush]
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["last_shot_duration", "last_shot_weight", "last_shot_max_pressure", "last_shot_brew_temperature"],
+)
+async def test_shot_results_have_long_term_statistics(
+    hass: HomeAssistant, roxy: SimpleNamespace, key: str
+) -> None:
+    """Sonst sind die Ergebnisse nach 10 Tagen aus der Historie verschwunden."""
+    assert hass.states.get(f"sensor.roxy_espresso_{key}").attributes["state_class"] == "measurement"
 
 
 async def test_shot_data_is_not_throttled(hass: HomeAssistant, roxy: SimpleNamespace) -> None:

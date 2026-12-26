@@ -3,11 +3,8 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from inspect import signature
-from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
-from bleak.backends.device import BLEDevice
 from bleak.backends.scanner import AdvertisementData
 from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
 from homeassistant.config_entries import SOURCE_BLUETOOTH, SOURCE_USER
@@ -15,82 +12,33 @@ from homeassistant.const import CONF_ADDRESS, STATE_OFF, STATE_ON, STATE_UNAVAIL
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import (
+
+from custom_components.roxy.const import DOMAIN, SERVICE_UUID
+
+from .common import (
+    ADDRESS,
+    DEVICE,
+    REPLAY,
     MockConfigEntry,
     async_fire_time_changed,
-)
-
-from custom_components.roxy.const import DOMAIN, SERVICE_UUID, SHOT_UUID, TEMP_UUID
-
-ADDRESS = "AA:BB:CC:DD:EE:FF"
-REPLAY = Path(__file__).with_name("roxy_replay.txt").read_text().split()
-# Ältere bleak-Versionen (HA 2025.3) verlangen zusätzlich rssi.
-DEVICE = BLEDevice(
-    ADDRESS, "ROXY", {}, **({"rssi": -60} if "rssi" in signature(BLEDevice).parameters else {})
+    setup_integration,
 )
 
 
-def service_info() -> BluetoothServiceInfoBleak:
+def service_info(name: str = "ROXY") -> BluetoothServiceInfoBleak:
     adv = AdvertisementData(
         local_name="ROXY", manufacturer_data={}, service_data={},
         service_uuids=[SERVICE_UUID], tx_power=None, rssi=-60, platform_data=(),
     )
     return BluetoothServiceInfoBleak(
-        name="ROXY", address=ADDRESS, rssi=-60, manufacturer_data={}, service_data={},
+        name=name, address=ADDRESS, rssi=-60, manufacturer_data={}, service_data={},
         service_uuids=[SERVICE_UUID], source="local", device=DEVICE, advertisement=adv,
         connectable=True, time=0, tx_power=None,
     )
 
 
-class FakeClient:
-    def __init__(self) -> None:
-        self.is_connected = True
-        self.notify: dict = {}
-        self.disconnected_callback = None
-
-    async def start_notify(self, uuid, cb):
-        self.notify[uuid] = cb
-
-    async def disconnect(self):
-        if self.is_connected:
-            self.is_connected = False
-            if self.disconnected_callback:
-                self.disconnected_callback(self)
-
-    async def clear_cache(self):
-        return True
-
-    def send(self, line: str) -> None:
-        uuid = SHOT_UUID if line.startswith("SHOT") else TEMP_UUID
-        self.notify[uuid](None, bytearray(line.encode()))
-
-
-async def _setup(hass: HomeAssistant):
-    clients: list[FakeClient] = []
-
-    async def fake_connect(cls, device, name, disconnected_callback=None, **kw):
-        c = FakeClient()
-        c.disconnected_callback = disconnected_callback
-        clients.append(c)
-        return c
-
-    entry = MockConfigEntry(domain=DOMAIN, unique_id=ADDRESS, data={CONF_ADDRESS: ADDRESS})
-    entry.add_to_hass(hass)
-    patches = [
-        patch("custom_components.roxy.bluetooth.async_scanner_count", return_value=1),
-        patch("custom_components.roxy.coordinator.bluetooth.async_ble_device_from_address", return_value=DEVICE),
-        patch("custom_components.roxy.coordinator.bluetooth.async_register_callback", return_value=MagicMock()),
-        patch("custom_components.roxy.coordinator.establish_connection", side_effect=fake_connect),
-    ]
-    for p in patches:
-        p.start()
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    return entry, clients, patches
-
-
 async def test_shot_flow(hass: HomeAssistant) -> None:
-    entry, clients, patches = await _setup(hass)
+    entry, clients, patches = await setup_integration(hass)
     try:
         assert len(clients) == 1
         c = clients[0]
@@ -168,7 +116,7 @@ async def test_shot_flow(hass: HomeAssistant) -> None:
 
 
 async def test_short_flush_not_counted(hass: HomeAssistant) -> None:
-    entry, clients, patches = await _setup(hass)
+    entry, clients, patches = await setup_integration(hass)
     try:
         c = clients[0]
         c.send("SHOT:10;6;1.6;1.6;92;91;90;92;30.5;0.0;1000;0;1;0;1")
@@ -215,13 +163,46 @@ async def test_config_flow_user(hass: HomeAssistant) -> None:
         assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
+async def test_config_flow_user_names_the_machine(hass: HomeAssistant) -> None:
+    """Fehlt der Name in der Werbung, setzt HA dafür die Adresse ein."""
+    nameless = service_info(name=ADDRESS)
+    with patch("custom_components.roxy.config_flow.async_discovered_service_info", return_value=[nameless]):
+        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    (selector,) = result["data_schema"].schema.values()
+    assert selector.container == {ADDRESS: f"Roxy Espresso ({ADDRESS})"}
+
+
+async def test_config_flow_user_scans_actively(hass: HomeAssistant) -> None:
+    """Passive Scanner sehen Name und Service-UUID womöglich nicht: vor dem Aufgeben aktiv suchen."""
+    found = []
+
+    async def scan(_hass: HomeAssistant) -> None:
+        found.append(service_info())
+
+    with (
+        patch("custom_components.roxy.config_flow.async_discovered_service_info",
+              side_effect=lambda *args, **kwargs: list(found)),
+        # Ältere HA-Versionen kennen die Funktion nicht.
+        patch("homeassistant.components.bluetooth.async_request_active_scan", scan, create=True),
+    ):
+        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    assert result["step_id"] == "user"
+
+
 async def test_options_flow(hass: HomeAssistant) -> None:
     entry = MockConfigEntry(domain=DOMAIN, unique_id=ADDRESS, data={CONF_ADDRESS: ADDRESS})
     entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["step_id"] == "init"
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"pause_minutes": 10, "min_shot_seconds": 8, "ready_delta": 2}
+        result["flow_id"],
+        {
+            "pause_minutes": 10, "min_shot_seconds": 8, "ready_delta": 2,
+            "dose_g": 20, "finer_is_smaller": False,
+        },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert entry.options["pause_minutes"] == 10
+    assert entry.options == {
+        "pause_minutes": 10, "min_shot_seconds": 8, "ready_delta": 2,
+        "dose_g": 20, "finer_is_smaller": False, "grind_step": 1,
+    }

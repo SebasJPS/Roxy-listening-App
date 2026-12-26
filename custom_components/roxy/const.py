@@ -12,6 +12,11 @@ TEMP_UUID = "e0da30a1-7e0d-4a1e-8a08-cd4bb5dc8d83"  # TEMP: alle 1–2 s
 CONF_PAUSE_MINUTES = "pause_minutes"
 CONF_MIN_SHOT_SECONDS = "min_shot_seconds"
 CONF_READY_DELTA = "ready_delta"
+# Heißen wie die Felder von advice.Setup, dort stehen auch die Vorgaben.
+CONF_DOSE = "dose_g"
+CONF_FINER_IS_SMALLER = "finer_is_smaller"
+CONF_GRIND_STEP = "grind_step"
+MAX_GRIND = 1000
 DEFAULT_PAUSE_MINUTES = 5
 DEFAULT_MIN_SHOT_SECONDS = 5
 DEFAULT_READY_DELTA = 1.5  # °C unter Ziel gilt als "bereit"
@@ -27,5 +32,8 @@ IDLE_UPDATE_S = 15.0
 RECONNECT_MIN_S = 5.0
 RECONNECT_MAX_S = 60.0
 WAIT_FOR_ADVERTISEMENT_S = 60.0
+ADVERTISEMENT_POLL_S = 1.0
+# So lange darf die Maschine schweigen, bevor geprüft wird, ob die Verbindung noch besteht.
+SILENCE_S = 30.0
 
 EVENT_SHOT_FINISHED = "shot_finished"
