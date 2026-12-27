@@ -1,12 +1,13 @@
 """Schnittstelle der Barista-Karte (WebSocket).
 
-Die Karte abonniert `roxy/subscribe` und bekommt vier Arten von Nachrichten: `machine`, `barista`,
-`scale` und während eines Bezugs `live`. Alles andere sind Befehle, ihr Ergebnis kommt über das Abo zurück.
+Die Karte abonniert `roxy/subscribe` und bekommt fünf Arten von Nachrichten: `machine`, `barista`,
+`scale`, `room` und während eines Bezugs `live`. Alles andere sind Befehle, ihr Ergebnis kommt über das Abo zurück.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import asdict
 from typing import Any
 
 import voluptuous as vol
@@ -140,9 +141,11 @@ class _Feed:
         self._detach = [
             coordinator.async_add_listener(self._on_machine),
             coordinator.barista.async_add_listener(self._on_barista),
+            coordinator.barista.room.async_add_listener(self._on_room),
         ]
         self._on_barista()
         self._on_machine()
+        self._on_room()
         if coordinator.scale is not None:
             self._detach.append(coordinator.scale.async_add_listener(self._on_scale))
         # Auch ohne Waage: Die Karte zeigt sonst weiter die Waage der vorigen Maschine.
@@ -191,6 +194,10 @@ class _Feed:
             self._sent = 0
 
     @callback
+    def _on_room(self) -> None:
+        self._send("room", **asdict(self._coordinator.barista.room.now))
+
+    @callback
     def _on_scale(self) -> None:
         scale = self._coordinator.scale
         reading = scale and scale.reading
@@ -233,6 +240,19 @@ def _describe(barista: Barista, language: str) -> dict[str, Any]:
         "current": barista.current.id,
         "grind": barista.grind,
         "grind_step": barista.setup.grind_step,
+        "repeat": (shot := barista.repeating) and shot.id,
+        "grinder": barista.grinder.id,
+        "grinders": [
+            {
+                "id": grinder.id,
+                "name": barista.grinder_name(grinder, language),
+                "named": grinder.name is not None,
+                "grind_step": (setup := barista.setup_of(grinder.id)).grind_step,
+                "finer_is_smaller": setup.finer_is_smaller,
+                "shots": sum(shot.grinder == grinder.id for shot in barista.shots),
+            }
+            for grinder in barista.grinders
+        ],
         "beans": [
             {
                 "id": beans.id,
@@ -240,7 +260,12 @@ def _describe(barista: Barista, language: str) -> dict[str, Any]:
                 "named": beans.name is not None,
                 "roast": beans.roast,
                 "shots": len(barista.shots_with(beans.id)),
-                "good": (good := barista.good_shot(beans.id)) and good.id,
+                # die Vorlage zu jeder Mühle, mit der es eine gibt
+                "good": [
+                    good.id
+                    for grinder in barista.grinders
+                    if (good := barista.good_shot(beans.id, grinder.id)) is not None
+                ],
             }
             for beans in barista.beans
         ],
@@ -272,6 +297,11 @@ def _describe_shot(barista: Barista, shot: Shot) -> dict[str, Any]:
         "flow": round(m.flow_ml_s, 1),
         "good_range": {"measure": measure, "from": low, "to": high},
         "complete": m.complete,
+        "grinder": shot.grinder,
+        "room": asdict(shot.room),
+        "saved": shot.saved,
+        "name": shot.name,
+        "note": shot.note,
     }
 
 
@@ -337,6 +367,13 @@ def _release(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, A
 
 _SHOT = {vol.Required("shot"): int}
 _BEANS = {vol.Required("beans"): int}
+_GRINDER = {vol.Required("grinder"): int}
+_TEXT = vol.Any(None, str)
+_MILL = {
+    vol.Optional("name"): _TEXT,
+    vol.Optional("grind_step"): vol.All(vol.Coerce(float), vol.Range(0.01, 100)),
+    vol.Optional("finer_is_smaller"): bool,
+}
 
 
 @_command("shot", {**_SHOT, vol.Required("language"): str}, POLICY_READ)
@@ -375,6 +412,50 @@ def _delete_shot(barista: Barista, msg: dict[str, Any]) -> None:
     barista.async_delete_shot(msg["shot"])
 
 
+@_command(
+    "shot/update",
+    {
+        **_SHOT,
+        vol.Optional("saved"): bool,
+        vol.Optional("name"): _TEXT,
+        vol.Optional("note"): _TEXT,
+        vol.Optional("grinder"): int,
+    },
+)
+def _update_shot(barista: Barista, msg: dict[str, Any]) -> None:
+    keys = ("saved", "name", "note", "grinder")
+    barista.async_update_shot(msg["shot"], **{key: msg[key] for key in keys if key in msg})
+
+
+@_command("shot/repeat", {vol.Required("shot"): vol.Any(None, int)})
+def _repeat_shot(barista: Barista, msg: dict[str, Any]) -> None:
+    barista.async_repeat(msg["shot"])
+
+
+@_command("grinder/add", _MILL)
+def _add_grinder(barista: Barista, msg: dict[str, Any]) -> None:
+    barista.async_new_grinder(**_mill_changes(msg))
+
+
+@_command("grinder/select", _GRINDER)
+def _select_grinder(barista: Barista, msg: dict[str, Any]) -> None:
+    barista.async_select_grinder(msg["grinder"])
+
+
+@_command("grinder/update", {**_GRINDER, **_MILL})
+def _update_grinder(barista: Barista, msg: dict[str, Any]) -> None:
+    barista.async_update_grinder(msg["grinder"], **_mill_changes(msg))
+
+
+@_command("grinder/delete", _GRINDER)
+def _delete_grinder(barista: Barista, msg: dict[str, Any]) -> None:
+    barista.async_delete_grinder(msg["grinder"])
+
+
+def _mill_changes(msg: dict[str, Any]) -> dict[str, Any]:
+    return {key: msg[key] for key in ("name", "grind_step", "finer_is_smaller") if key in msg}
+
+
 @_command("grind", {vol.Required("value"): vol.All(vol.Coerce(float), vol.Range(0, MAX_GRIND))})
 def _grind(barista: Barista, msg: dict[str, Any]) -> None:
     barista.async_set_grind(msg["value"])
@@ -406,5 +487,6 @@ def _delete_beans(barista: Barista, msg: dict[str, Any]) -> None:
 
 _COMMANDS = (
     _subscribe, _release, _shot, _rate, _move_shot, _delete_shot, _grind,
-    _add_beans, _select_beans, _update_beans, _delete_beans,
+    _add_beans, _select_beans, _update_beans, _delete_beans, _update_shot, _repeat_shot,
+    _add_grinder, _select_grinder, _update_grinder, _delete_grinder,
 )

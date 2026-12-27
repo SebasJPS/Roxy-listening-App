@@ -6,9 +6,23 @@ Einheiten ausgeschrieben da. Nur `headline` ist für die Anzeige gedacht.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta
+from math import floor
 
-from .advice import Advice, Brew, Change, Grind, Lever, Reason, Taste
+from .advice import (
+    COLD_ROOM_C,
+    Advice,
+    Brew,
+    Change,
+    Grind,
+    Lever,
+    Reason,
+    Room,
+    Taste,
+    humidity_explains,
+    room_shift,
+)
 
 _NO_DATA = (Reason.NO_SHOT, Reason.INCOMPLETE, Reason.NOT_ESPRESSO)
 _IN_THE_APP = (Lever.MORE_YIELD, Lever.LESS_YIELD, Lever.HOTTER, Lever.COOLER)
@@ -181,6 +195,43 @@ _DE = {
     "dated.today": "Der letzte Bezug, den ich kenne, lief um {time} Uhr.",
     "dated.yesterday": "Der letzte Bezug, den ich kenne, lief gestern um {time} Uhr.",
     "dated.older": "Der letzte Bezug, den ich kenne, lief am {day}.{month}. um {time} Uhr.",
+    # Raumklima
+    "room.humid": "Ein Grund kann die feuchtere Luft sein: {humidity} statt {good_humidity} Prozent.",
+    "room.dry": (
+        "Ein Grund kann auch die trockenere Luft sein: {humidity} statt {good_humidity} Prozent."
+    ),
+    "room.warm": (
+        "Im Raum war es wärmer, {room} statt {good_room} Grad, auch das kann mitspielen."
+    ),
+    "room.cool": (
+        "Im Raum war es kälter, {room} statt {good_room} Grad, auch das kann mitspielen."
+    ),
+    "room.cold": "Im Raum waren es nur {room} Grad, lass die Maschine länger aufheizen.",
+    "now.humid": (
+        "Die Luft ist jetzt feuchter als bei diesem Bezug, {now} statt {then} Prozent. "
+        "Läuft der nächste langsamer, mahle etwas gröber."
+    ),
+    "now.dry": (
+        "Die Luft ist jetzt trockener als bei diesem Bezug, {now} statt {then} Prozent. "
+        "Läuft der nächste schneller, mahle etwas feiner."
+    ),
+    "now.cool": (
+        "Im Raum ist es kälter, {now} statt {then} Grad. Wärme Siebträger und Tasse gut vor."
+    ),
+    # Wiederholen
+    "repeat": "Du wiederholst einen Bezug mit {beans}: {settings}.",
+    "repeat.named": "Du wiederholst „{name}“ mit {beans}: {settings}.",
+    "repeat.dose": "{dose} Gramm Kaffee",
+    "repeat.yield": "{target} Gramm in der Tasse, also 1 zu {ratio}",
+    "repeat.app": "Temperatur und Menge stellst du in der Roxy-App ein.",
+    "show.repeat": "Wiederholen: {settings}",
+    # Mühlen
+    "grinder": "Mühle {id}",
+    "beans_from": "{beans} aus {grinder}",
+    "beans_from.named": "{beans} aus der Mühle {grinder}",
+    "recipe.grind_on": "Mahlgrad {grind} an {grinder}",
+    "recipe.grind_on.named": "Mahlgrad {grind} an der Mühle {grinder}",
+    "show.no_shot_on": "Noch kein Bezug mit dieser Mühle",
     # Bohnen
     "beans": "Bohnen {id}",
     "recipe": (
@@ -369,6 +420,39 @@ _EN = {
     "dated.today": "The last shot I know of was at {time}.",
     "dated.yesterday": "The last shot I know of was yesterday at {time}.",
     "dated.older": "The last shot I know of was on {day} {month_name} at {time}.",
+    "room.humid": "The more humid air may be a reason: {humidity} instead of {good_humidity} percent.",
+    "room.dry": "The drier air may also be a reason: {humidity} instead of {good_humidity} percent.",
+    "room.warm": (
+        "The room was warmer, {room} instead of {good_room} degrees, that can play a part too."
+    ),
+    "room.cool": (
+        "The room was colder, {room} instead of {good_room} degrees, that can play a part too."
+    ),
+    "room.cold": "The room was only {room} degrees, let the machine heat up for longer.",
+    "now.humid": (
+        "The air is now more humid than for this shot, {now} instead of {then} percent. "
+        "If the next one runs slower, grind a little coarser."
+    ),
+    "now.dry": (
+        "The air is now drier than for this shot, {now} instead of {then} percent. "
+        "If the next one runs faster, grind a little finer."
+    ),
+    "now.cool": (
+        "The room is colder, {now} instead of {then} degrees. "
+        "Warm up the portafilter and the cup well."
+    ),
+    "repeat": "You are repeating a shot with {beans}: {settings}.",
+    "repeat.named": "You are repeating “{name}” with {beans}: {settings}.",
+    "repeat.dose": "{dose} grams of coffee",
+    "repeat.yield": "{target} grams in the cup, that is 1 to {ratio}",
+    "repeat.app": "You set the temperature and the amount in the Roxy app.",
+    "show.repeat": "Repeat: {settings}",
+    "grinder": "Grinder {id}",
+    "beans_from": "{beans} from {grinder}",
+    "beans_from.named": "{beans} from the grinder {grinder}",
+    "recipe.grind_on": "grind setting {grind} on {grinder}",
+    "recipe.grind_on.named": "grind setting {grind} on the grinder {grinder}",
+    "show.no_shot_on": "No shot with this grinder yet",
     "beans": "Beans {id}",
     "recipe": "Your last good shot with {beans} used {settings}. Go back to these settings.",
     "recipe.grind": "grind setting {grind}",
@@ -419,7 +503,7 @@ def tell(advice: Advice, brew: Brew | None, taste: Taste, language: str) -> str:
         return text.say(advice.reason if text.has_data else "good.no_data")
 
     change = advice.primary
-    sentences = [text.finding]
+    sentences = [text.finding, *text.room]
     intro = "rule_of_thumb" if advice.reason in _NO_DATA else "suggest"
     sentences.append(text.say(intro, changes=text.changes(advice.changes)))
     if advice.reason not in (Reason.LAST_GOOD_SETTINGS, Reason.LAST_GOOD_DRIFT):
@@ -440,26 +524,78 @@ def unrated(advice: Advice, brew: Brew, language: str, *, ask: bool = True) -> s
     """
     text = _Text(advice, brew, language)
     if advice.primary is None:
-        sentences, hint = [text.finding], "hint.ask"
+        sentences, hint = [text.finding, *text.room], "hint.ask"
     else:
         suggestion = text.say("suggest", changes=text.changes(advice.changes))
-        sentences, hint = [text.finding, suggestion], "hint.if_good"
+        sentences, hint = [text.finding, *text.room, suggestion], "hint.if_good"
     return " ".join([*sentences, text.say(hint)] if ask else sentences)
 
 
-def recipe(good: Brew, beans: str, language: str) -> str:
-    """Einstellungen, mit denen diese Bohnen zuletzt gut geschmeckt haben."""
+@dataclass(frozen=True)
+class Mill:
+    """Name einer Mühle. Eine ohne eigenen Namen heißt „Mühle 1“."""
+
+    name: str
+    named: bool
+
+    def say(self, key: str, language: str, **values: object) -> str:
+        return say(f"{key}.named" if self.named else key, language, grinder=self.name, **values)
+
+
+def recipe(good: Brew, beans: str, language: str, mill: Mill | None = None) -> str:
+    """Einstellungen, mit denen diese Bohnen zuletzt gut geschmeckt haben.
+
+    `mill` nur, wenn es mehrere Mühlen gibt.
+    """
     text = _Text(Advice(Reason.GOOD), good, language)
-    grind = [text.say("recipe.grind")] if good.grind is not None else []
-    settings = listed([*grind, text.say("recipe.temp"), text.say("recipe.ratio")], language)
-    return text.say("recipe", beans=beans, settings=settings)
+    settings = [*text.grind(mill), text.say("recipe.temp"), text.say("recipe.ratio")]
+    return text.say("recipe", beans=beans, settings=listed(settings, language))
 
 
 def recipe_headline(good: Brew, language: str) -> str:
-    text = _Text(Advice(Reason.GOOD), good, language)
-    grind = [text.say("show.recipe.grind")] if good.grind is not None else []
-    settings = [*grind, f"{text.value('temp')} °C", f"1:{text.value('ratio')}"]
-    return text.say("show.recipe", settings=" · ".join(settings))
+    return say("show.recipe", language, settings=_shown_settings(good, language))
+
+
+def repeat(
+    brew: Brew, name: str | None, beans: str, language: str, mill: Mill | None = None
+) -> str:
+    """Alles, was man einstellen muss, um einen Bezug zu wiederholen."""
+    text = _Text(Advice(Reason.GOOD), brew, language)
+    settings = [
+        *text.grind(mill),
+        text.say("repeat.dose"),
+        text.say("recipe.temp"),
+        text.say("repeat.yield"),
+    ]
+    key = "repeat.named" if name else "repeat"
+    intro = say(key, language, name=name, beans=beans, settings=listed(settings, language))
+    return f"{intro} {text.say('repeat.app')}"
+
+
+def repeat_headline(brew: Brew, language: str) -> str:
+    return say("show.repeat", language, settings=_shown_settings(brew, language))
+
+
+def _shown_settings(brew: Brew, language: str) -> str:
+    text = _Text(Advice(Reason.GOOD), brew, language)
+    grind = [text.say("show.recipe.grind")] if brew.grind is not None else []
+    return " · ".join([*grind, f"{text.value('temp')} °C", f"1:{text.value('ratio')}"])
+
+
+def room_now(now: Room, then: Room, language: str) -> str:
+    """Was am Raum jetzt anders ist als bei einem früheren Bezug; leer, wenn nichts zählt."""
+    humidity, temp = room_shift(now, then)
+    sentences = []
+    if humidity:
+        sentences.append(
+            say("now.humid" if humidity > 0 else "now.dry", language,
+                now=_whole(now.humidity), then=_whole(then.humidity))
+        )
+    if temp < 0:
+        sentences.append(
+            say("now.cool", language, now=_whole(now.temp_c), then=_whole(then.temp_c))
+        )
+    return " ".join(sentences)
 
 
 def headline(advice: Advice, brew: Brew | None, language: str) -> str:
@@ -509,6 +645,7 @@ class _Text:
     def __init__(self, advice: Advice, brew: Brew | None, language: str) -> None:
         self._advice = advice
         self._brew = brew
+        self._language = language
         self._words = _words(language)
         self._values = self._measured()
 
@@ -537,6 +674,33 @@ class _Text:
     def find(self, *keys: str) -> str:
         """Der erste vorhandene Text; leer, wenn es keinen gibt."""
         return next((self.say(key) for key in keys if key in self._words), "")
+
+    @property
+    def room(self) -> list[str]:
+        """Was das Raumklima zum Befund beiträgt."""
+        reason, brew, good = self._advice.reason, self._brew, self._advice.last_good
+        if brew is None:
+            return []
+        if reason is Reason.COLD:
+            cold = brew.room.temp_c is not None and brew.room.temp_c < COLD_ROOM_C
+            return [self.say("room.cold")] if cold else []
+        if reason is not Reason.LAST_GOOD_DRIFT or good is None:
+            return []
+        humidity, temp = room_shift(brew.room, good.room)
+        sentences = []
+        if humidity_explains(brew, good):
+            sentences.append(self.say("room.humid" if humidity > 0 else "room.dry"))
+        if temp:
+            sentences.append(self.say("room.warm" if temp > 0 else "room.cool"))
+        return sentences
+
+    def grind(self, mill: Mill | None) -> list[str]:
+        """Der Mahlgrad, falls bekannt; mit mehreren Mühlen auch, an welcher."""
+        if self._brew.grind is None:
+            return []
+        if mill is None:
+            return [self.say("recipe.grind")]
+        return [mill.say("recipe.grind_on", self._language, grind=self.value("grind"))]
 
     def value(self, name: str) -> str:
         return self._values[name]
@@ -567,7 +731,8 @@ class _Text:
         if (brew := self._brew) is None:
             return {}
         m, window = brew.metrics, brew.window
-        good = (self._advice.last_good or brew).metrics
+        last_good = self._advice.last_good or brew
+        good = last_good.metrics
         return {
             "bar": self._number(m.pressure_bar),
             "good_bar": self._number(good.pressure_bar),
@@ -585,6 +750,11 @@ class _Text:
             "seconds": self._whole(m.duration_s),
             "temp": self._number(m.target_temp_c),
             "brew_temp": self._whole(m.brew_temp_c),
+            "dose": self._number(brew.setup.dose_g),
+            "room": _whole(brew.room.temp_c),
+            "good_room": _whole(last_good.room.temp_c),
+            "humidity": _whole(brew.room.humidity),
+            "good_humidity": _whole(last_good.room.humidity),
         }
 
     def _number(self, value: float, digits: int = 1) -> str:
@@ -593,4 +763,8 @@ class _Text:
 
     @staticmethod
     def _whole(value: float) -> str:
-        return str(int(value + 0.5))
+        return _whole(value)
+
+
+def _whole(value: float | None) -> str:
+    return "" if value is None else str(floor(value + 0.5))

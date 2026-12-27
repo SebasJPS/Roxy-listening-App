@@ -30,6 +30,8 @@ from .const import (
     CONF_MIN_SHOT_SECONDS,
     CONF_PAUSE_MINUTES,
     CONF_READY_DELTA,
+    CONF_ROOM_HUMIDITY,
+    CONF_ROOM_TEMP,
     CONF_SCALE,
     DEFAULT_MIN_SHOT_SECONDS,
     DEFAULT_PAUSE_MINUTES,
@@ -38,9 +40,11 @@ from .const import (
     DOMAIN,
     SERVICE_UUID,
 )
+from .room import RoomSensors
 
 TITLE = "Roxy Espresso"
 NO_SCALE = "none"
+_ROOM = {CONF_ROOM_TEMP: "temperature", CONF_ROOM_HUMIDITY: "humidity"}
 
 
 def _is_roxy(info: BluetoothServiceInfoBleak) -> bool:
@@ -129,12 +133,12 @@ class RoxyConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class RoxyOptionsFlow(OptionsFlow):
-    """Einstellungen und Auswahl der Waage."""
+    """Einstellungen und Auswahl von Waage und Raumsensoren."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=["settings", "scale"])
+        return self.async_show_menu(step_id="init", menu_options=["settings", "scale", "room"])
 
     async def async_step_scale(
         self, user_input: dict[str, Any] | None = None
@@ -186,6 +190,33 @@ class RoxyOptionsFlow(OptionsFlow):
             for info in async_discovered_service_info(self.hass, connectable=True)
             if is_scale(info.name, info.service_uuids)
         }
+
+    async def async_step_room(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Sensoren für das Raumklima. Ohne Auswahl gelten die aus dem Bereich der Maschine."""
+        options = dict(self.config_entry.options)
+        given = {key: options.pop(key) for key in _ROOM if key in options}
+        if user_input is not None:
+            return self.async_create_entry(data={**options, **user_input})
+        schema = vol.Schema(
+            {
+                vol.Optional(key): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="sensor", device_class=device_class)
+                )
+                for key, device_class in _ROOM.items()
+            }
+        )
+        found = [
+            state.name
+            for entity_id in RoomSensors(self.hass, self.config_entry).found
+            if entity_id and (state := self.hass.states.get(entity_id))
+        ]
+        return self.async_show_form(
+            step_id="room",
+            data_schema=self.add_suggested_values_to_schema(schema, given),
+            description_placeholders={"found": ", ".join(found) or "–"},
+        )
 
     async def async_step_settings(
         self, user_input: dict[str, Any] | None = None

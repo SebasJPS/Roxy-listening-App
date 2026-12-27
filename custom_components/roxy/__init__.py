@@ -55,6 +55,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: RoxyConfigEntry) -> bool
         _remove_scale_entities(hass, entry, address)
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(coordinator.barista.async_watch_room())
     # Erst nach den Plattformen starten, damit kein Bezug ohne Entitäten verloren geht.
     entry.async_on_unload(coordinator.async_start())
     # HA sichert die Zustände gleich beim Herunterfahren: Ein offener Bezug muss vorher zählen.

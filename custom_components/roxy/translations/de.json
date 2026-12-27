@@ -22,7 +22,8 @@
       "init": {
         "menu_options": {
           "settings": "Einstellungen",
-          "scale": "Waage"
+          "scale": "Waage",
+          "room": "Raumklima"
         }
       },
       "settings": {
@@ -39,8 +40,8 @@
           "min_shot_seconds": "Kürzere Pumpenläufe (z. B. Spülen) zählen nicht als Bezug.",
           "ready_delta": "Die Maschine gilt als bereit, wenn der Heizer höchstens so weit unter der Zieltemperatur liegt.",
           "dose_g": "So viel Kaffee füllst du ein. Daraus ergibt sich das Brühverhältnis.",
-          "grind_step": "So weit verstellst du die Mühle für einen kleinen Schritt, z. B. 1 bei einer Mühle mit Rasten oder 0,25 bei einer stufenlosen Skala.",
-          "finer_is_smaller": "Bei den meisten Mühlen ist das so. Ausschalten, wenn deine bei größeren Zahlen feiner mahlt."
+          "grind_step": "So weit verstellst du die Mühle für einen kleinen Schritt, z. B. 1 bei einer Mühle mit Rasten oder 0,25 bei einer stufenlosen Skala. Gilt für Mühlen ohne eigene Angabe.",
+          "finer_is_smaller": "Bei den meisten Mühlen ist das so. Ausschalten, wenn deine bei größeren Zahlen feiner mahlt. Gilt für Mühlen ohne eigene Angabe."
         }
       },
       "scale": {
@@ -48,6 +49,18 @@
         "description": "Wähle deine Waage von BOOKOO (Themis Mini oder Themis Ultra). Home Assistant verbindet sich, sobald sie an ist, und zeigt Gewicht, Fluss, Timer und Akku. Die Waage nimmt nur eine Bluetooth-Verbindung an. Die BOOKOO-App kann sich deshalb nur verbinden, solange der Schalter „Für Roxy-App freigeben“ an ist.",
         "data": {
           "scale": "Waage"
+        }
+      },
+      "room": {
+        "title": "Raumklima",
+        "description": "Luftfeuchte und Raumtemperatur können beeinflussen, wie schnell der Kaffee durchläuft. Der Barista speichert beides zu jedem Bezug und sagt dir, wenn sie einen Unterschied erklären können.\n\nLässt du die Felder leer, gelten die Sensoren aus dem Bereich, in dem die Roxy steht. Dort gefunden: {found}",
+        "data": {
+          "room_temperature": "Temperatur",
+          "room_humidity": "Luftfeuchte"
+        },
+        "data_description": {
+          "room_temperature": "Leer lassen, um den Sensor des Bereichs zu nehmen.",
+          "room_humidity": "Leer lassen, um den Sensor des Bereichs zu nehmen."
         }
       }
     },
@@ -133,6 +146,9 @@
           "medium": "Mittel",
           "dark": "Dunkel"
         }
+      },
+      "grinder": {
+        "name": "Mühle"
       }
     },
     "sensor": {

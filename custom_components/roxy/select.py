@@ -1,4 +1,4 @@
-"""Auswahlfelder: Geschmack des letzten Bezugs, Bohnen in der Mühle und ihre Röstung."""
+"""Auswahlfelder: Geschmack des letzten Bezugs, Bohnen, ihre Röstung und die Mühle."""
 
 from __future__ import annotations
 
@@ -44,6 +44,9 @@ SELECTS: tuple[RoxySelectDescription, ...] = (
 
 
 BEANS = SelectEntityDescription(key="beans", translation_key="beans")
+GRINDER = SelectEntityDescription(
+    key="grinder", translation_key="grinder", entity_category=EntityCategory.CONFIG
+)
 
 
 async def async_setup_entry(
@@ -55,6 +58,7 @@ async def async_setup_entry(
         [
             *(RoxySelect(entry.runtime_data, d) for d in SELECTS),
             RoxyBeansSelect(entry.runtime_data, BEANS),
+            RoxyGrinderSelect(entry.runtime_data, GRINDER),
         ]
     )
 
@@ -92,3 +96,24 @@ class RoxyBeansSelect(RoxyBaristaEntity, SelectEntity):
     def _names(self) -> dict[str, int]:
         barista = self.coordinator.barista
         return {barista.name(b, self.hass.config.language): b.id for b in barista.beans}
+
+
+class RoxyGrinderSelect(RoxyBaristaEntity, SelectEntity):
+    """Mühle, die gerade benutzt wird. Anlegen und benennen geht auf der Karte."""
+
+    @property
+    def options(self) -> list[str]:
+        return list(self._names)
+
+    @property
+    def current_option(self) -> str:
+        barista = self.coordinator.barista
+        return barista.grinder_name(barista.grinder, self.hass.config.language)
+
+    async def async_select_option(self, option: str) -> None:
+        self.coordinator.barista.async_select_grinder(self._names[option])
+
+    @property
+    def _names(self) -> dict[str, int]:
+        barista = self.coordinator.barista
+        return {barista.grinder_name(g, self.hass.config.language): g.id for g in barista.grinders}

@@ -57,6 +57,30 @@ Der Barista führt für jede Sorte ein eigenes Gedächtnis: Röstung, Mahlgrad, 
 
 Auf der Seite „Roxy“ geht das per Antippen. Dort kannst du Sorten auch umbenennen und löschen. Beim Löschen verschwinden ihre Bezüge aus dem Verlauf.
 
+### Bezüge speichern und wiederholen
+
+Jeder Bezug, den Home Assistant mitliest, landet von selbst im Verlauf. Einen besonders guten hältst du mit **Bezug speichern** fest, auf Wunsch mit Name und Notiz, zum Beispiel dem Profil in der Roxy-App. Gespeicherte Bezüge werden nie automatisch gelöscht und haben im Verlauf einen eigenen Filter.
+
+**Wiederholen** stellt Bohnen, Mühle und Mahlgrad auf der Seite „Roxy“ wieder so ein wie damals und nennt dir das ganze Rezept: Mahlgrad, Siebgewicht, Temperatur und Menge. An der Mühle und in der Roxy-App stellst du es selbst ein.
+
+Mit den gespeicherten Bezügen der Roxy-App hat das nichts zu tun: Home Assistant kann sie weder lesen noch dort welche ablegen. Bezüge, die du mit verbundener App machst, sieht es nicht.
+
+### Mühlen
+
+Hast du mehrere Mühlen, lege sie auf der Seite „Roxy“ mit **+** an. Jede hat ihre eigene Schrittweite und Richtung und für jede Bohnensorte einen eigenen Mahlgrad. Der Barista vergleicht nur Bezüge derselben Mühle. Wechselst du die Bohnen, kommt die Mühle mit, mit der du sie zuletzt gemahlen hast.
+
+### Raumklima
+
+Der Barista berücksichtigt Luftfeuchte und Raumtemperatur, wenn du Sensoren dafür hast. Er nimmt der Reihe nach:
+
+1. die Sensoren, die du unter *Geräte & Dienste → Roxy Espresso → Konfigurieren → Raumklima* auswählst
+2. die Sensoren, die in Home Assistant für den Bereich der Roxy festgelegt sind
+3. das einzige Gerät in diesem Bereich, das Temperatur und Luftfeuchte misst
+
+Er speichert beide Werte zu jedem Bezug. Ändert sich die Luftfeuchte um mindestens 12 Prozentpunkte oder die Temperatur um mindestens 4 °C, weist er dich vor dem nächsten Bezug darauf hin. Läuft der Kaffee dann bei gleichem Mahlgrad anders durch als beim letzten guten Bezug, nennt er das Raumklima als möglichen Grund.
+
+Seine Zahlen ändert er deswegen nicht: Dass feuchte Luft den Durchlauf bremst, ist eine Faustregel, verlässliche Messwerte dazu gibt es kaum. Was er dir rät, richtet sich weiter nach deinem Bezug.
+
 ### Waage von BOOKOO
 
 Hast du eine **Themis Mini** oder **Themis Ultra**, zeigt Home Assistant auch, was die Waage misst: Gewicht, Fluss, Timer und Akku. Das Gewicht der Maschine ist nur berechnet, die Waage misst wirklich.
@@ -76,7 +100,7 @@ Nach der Einrichtung steht **Roxy** in der Seitenleiste. Dort findest du:
 
 - **Kurve** von Druck, Fluss und Gewicht, während des Bezugs live. In Grau liegt der letzte gute Bezug mit diesen Bohnen darunter. Fahre mit Maus oder Finger darüber, um Werte abzulesen.
 - **Bewertung und Rat**, auch nachträglich für frühere Bezüge.
-- **Bohnen und Mahlgrad** mit einem Tipp gewechselt oder verstellt.
+- **Bohnen, Mühle und Mahlgrad** mit einem Tipp gewechselt oder verstellt.
 - **Schalter „Roxy-App benutzen“:** An gibt Home Assistant Maschine und Waage für die Apps frei, aus verbindet es sich wieder. Er bleibt an, bis du ihn ausschaltest, auch nach einem Neustart. Solange er an ist, zeichnet Home Assistant keine Bezüge auf.
 - **Verlauf** aller gespeicherten Bezüge mit Bohnen, Mahlgrad, Siebgewicht und Bewertung von damals. Hast du vergessen, die Bohnen zu wechseln, ordnest du den Bezug dort der richtigen Sorte zu.
 
@@ -91,7 +115,7 @@ Eine Ressource musst du dafür nicht eintragen. Fehlt die Karte direkt nach der 
 **Gut zu wissen:**
 
 - Der Barista ist ein **Regelwerk mit Gedächtnis, kein Sprachmodell**. Er vergleicht Druck, Fluss, Temperatur und Brühverhältnis des letzten Bezugs mit Erfahrungswerten für Espresso. Alles läuft in Home Assistant, ohne Internet und ohne Konto.
-- Er speichert die letzten 100 Bezüge samt Kurve. Von jeder Sorte bleiben der letzte und der letzte gute darüber hinaus erhalten. In den Rat fließen die letzten 20 Rückmeldungen zu den Bohnen ein. Hilft ein Weg nicht, schlägt er den nächsten vor, und ein guter Bezug wird zur Vorlage.
+- Er speichert die letzten 100 Bezüge samt Kurve. Gespeicherte bleiben zusätzlich, ebenso von jeder Sorte und Mühle der letzte und der letzte gute. In den Rat fließen die letzten 20 Rückmeldungen zu den Bohnen ein. Hilft ein Weg nicht, schlägt er den nächsten vor, und ein guter Bezug wird zur Vorlage.
 - Er **stellt nichts um**. Temperatur und Brühverhältnis änderst du in der Roxy-App (vorher „Für Roxy-App freigeben“ einschalten), den Mahlgrad an der Mühle.
 - Er kennt nur die Messwerte und deine Angaben. Wasser und ob das Kaffeemehl gleichmäßig verteilt war, sieht er nicht.
 - **Mit Sprachmodell:** Nutzt du in Assist einen KI-Agenten, bekommt er den Barista von selbst als Werkzeug, sobald er Home Assistant steuern darf (nicht bei HA 2026.8 und 2026.9). Die Sätze oben beantwortet weiterhin Home Assistant selbst. Freiere Fragen gehen samt dem Rat an den Anbieter des Sprachmodells.
@@ -106,6 +130,7 @@ Entitäts-IDs bei deutscher HA-Sprache (bei Englisch entsprechend `pressure`, `w
 | `select.roxy_espresso_geschmack` | wie der letzte Bezug geschmeckt hat |
 | `select.roxy_espresso_bohnen`, `text.roxy_espresso_name_der_bohnen`, `button.roxy_espresso_neue_bohnen` | Bohnen in der Mühle: wechseln, benennen, neue anfangen |
 | `number.roxy_espresso_mahlgrad`, `select.roxy_espresso_rostung` | Mahlgrad und Röstung der Bohnen in der Mühle |
+| `select.roxy_espresso_muhle` | Mühle, die du gerade benutzt |
 | `sensor.roxy_espresso_druck` | Druck (bar), live alle ~0,4 s während des Bezugs |
 | `sensor.roxy_espresso_fluss` | Fluss (mL/s) |
 | `sensor.roxy_espresso_gewicht` / `…_zielgewicht` | Gewicht in der Tasse / Zielgewicht (g) |
@@ -163,7 +188,7 @@ Nach einem Neustart meldet HA die Roxy meist von selbst unter *Einstellungen →
 | Mindestdauer eines Bezugs | 5 s | kürzere Pumpenläufe (Spülen) zählen nicht |
 | Bereit-Schwelle | 1,5 °C | „bereit“, sobald der Heizer höchstens so weit unter dem Ziel liegt; geht erst 2 °C tiefer wieder aus |
 | Siebgewicht | 18 g | so viel Kaffee füllst du ein; daraus ergibt sich das Brühverhältnis |
-| Eine Stufe an deiner Mühle | 1 | so weit verstellst du die Mühle für einen kleinen Schritt, z. B. 0,25 bei einer stufenlosen Skala |
+| Eine Stufe an deiner Mühle | 1 | gilt für Mühlen ohne eigene Angabe: so weit verstellst du die Mühle für einen kleinen Schritt, z. B. 0,25 bei einer stufenlosen Skala |
 | Kleinere Zahlen mahlen feiner | an | ausschalten, wenn deine Mühle bei größeren Zahlen feiner mahlt |
 
 ## Beispiele

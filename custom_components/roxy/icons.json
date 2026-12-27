@@ -19,6 +19,9 @@
       },
       "taste": {
         "default": "mdi:coffee"
+      },
+      "grinder": {
+        "default": "mdi:grain"
       }
     },
     "sensor": {

@@ -1,5 +1,5 @@
 /**
- * Barista-Karte der Roxy: Kurve, Bewertung, Rat, Bohnen und Verlauf.
+ * Barista-Karte der Roxy: Kurve, Bewertung, Rat, Bohnen, Mühlen und Verlauf.
  *
  * Reines JavaScript ohne Bibliotheken und ohne Build. Daten kommen über das Abo „roxy/subscribe“
  * (siehe websocket.py); alle Texte des Barista liefert die Integration fertig formuliert.
@@ -72,6 +72,29 @@ const TEXTS = {
     today: "Heute",
     yesterday: "Gestern",
     moveShot: "Bohnen dieses Bezugs",
+    moveGrinder: "Mühle dieses Bezugs",
+    grinder: "Mühle",
+    newGrinder: "Neue Mühle",
+    editGrinder: "Mühle bearbeiten",
+    grinderPlaceholder: "zum Beispiel Niche Zero",
+    grindStep: "Eine Stufe an der Mühle",
+    direction: "Feiner mahlen",
+    finerSmaller: "Kleinere Zahl ist feiner",
+    finerLarger: "Größere Zahl ist feiner",
+    removeGrinder: (n) => (n === 0 ? "Wirklich löschen?" : "Löschen? Die Bezüge bleiben"),
+    saveShot: "Bezug speichern",
+    editShot: "Name und Notiz",
+    unsaveShot: "Nicht mehr behalten",
+    shotName: "Name",
+    shotPlaceholder: "zum Beispiel Sonntagsespresso",
+    note: "Notiz",
+    notePlaceholder: "zum Beispiel Profil in der Roxy-App",
+    repeatShot: "Wiederholen",
+    stopRepeating: "Nicht wiederholen",
+    saved: "Gespeichert",
+    room: "Raum",
+    roomNow: "Jetzt im Raum",
+    humidity: "Luftfeuchte",
     nameTaken: "Diesen Namen gibt es schon.",
     failed: "Das hat nicht geklappt.",
     menu: "Menü öffnen",
@@ -142,6 +165,29 @@ const TEXTS = {
     today: "Today",
     yesterday: "Yesterday",
     moveShot: "Beans of this shot",
+    moveGrinder: "Grinder of this shot",
+    grinder: "Grinder",
+    newGrinder: "New grinder",
+    editGrinder: "Edit grinder",
+    grinderPlaceholder: "for example Niche Zero",
+    grindStep: "One step on the grinder",
+    direction: "Grinding finer",
+    finerSmaller: "Smaller number is finer",
+    finerLarger: "Larger number is finer",
+    removeGrinder: (n) => (n === 0 ? "Really delete?" : "Delete? The shots stay"),
+    saveShot: "Save shot",
+    editShot: "Name and note",
+    unsaveShot: "No longer keep",
+    shotName: "Name",
+    shotPlaceholder: "for example Sunday espresso",
+    note: "Note",
+    notePlaceholder: "for example the profile in the Roxy app",
+    repeatShot: "Repeat",
+    stopRepeating: "Do not repeat",
+    saved: "Saved",
+    room: "Room",
+    roomNow: "In the room now",
+    humidity: "humidity",
     nameTaken: "This name already exists.",
     failed: "That did not work.",
     menu: "Open menu",
@@ -165,6 +211,7 @@ const ICONS = {
   minus: "M19,13H5V11H19V13Z",
   edit: "M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z",
   scale: "M8.46,15.06L7.05,16.47L5.68,15.1C4.82,16.21 4.24,17.54 4.06,19H6V21H2V20C2,15.16 5.44,11.13 10,10.2V8.2L2,5V3H22V5L14,8.2V10.2C18.56,11.13 22,15.16 22,20V21H18V19H19.94C19.76,17.54 19.18,16.21 18.32,15.1L16.95,16.47L15.54,15.06L16.91,13.68C15.8,12.82 14.46,12.24 13,12.06V14H11V12.06C9.54,12.24 8.2,12.82 7.09,13.68L8.46,15.06M12,18A2,2 0 0,1 14,20A2,2 0 0,1 12,22C11.68,22 11.38,21.93 11.12,21.79L7.27,20L11.12,18.21C11.38,18.07 11.68,18 12,18Z",
+  star: "M12,17.27L18.18,21L16.54,13.97L22,9.24L14.81,8.62L12,2L9.19,8.62L2,9.24L7.45,13.97L5.82,21L12,17.27Z",
   info: "M13,9H11V7H13M13,17H11V11H13M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z",
 };
 
@@ -219,8 +266,10 @@ class RoxyBaristaCard extends HTMLElement {
     this._details = new Map(); // Kurve und Rat je Bezug
     this._live = null;
     this._draft = null; // Bohnen, die gerade angelegt oder bearbeitet werden
+    this._millDraft = null; // Mühle, die gerade angelegt oder bearbeitet wird
+    this._shotDraft = null; // Name und Notiz eines Bezugs beim Speichern
     this._confirming = null; // was ein zweiter Klick löscht
-    this._onlyCurrent = false;
+    this._filter = "all"; // was der Verlauf zeigt: all, beans oder saved
     this._rows = HISTORY_ROWS;
     this._grind = null; // eingestellt, aber von der Integration noch nicht bestätigt
     this._grinding = 0;
@@ -334,7 +383,7 @@ class RoxyBaristaCard extends HTMLElement {
 
   _receive(event) {
     if (event.type === "not_ready") {
-      this._barista = this._machine = this._live = this._scale = null;
+      this._barista = this._machine = this._live = this._scale = this._room = null;
       this._render();
     } else if (event.type === "machine") {
       const brewing = this._machine?.brewing;
@@ -350,6 +399,9 @@ class RoxyBaristaCard extends HTMLElement {
     } else if (event.type === "scale") {
       this._scale = event;
       this._renderScale();
+    } else if (event.type === "room") {
+      this._room = event;
+      this._renderSoon();
     } else if (event.type === "live") {
       this._takeLive(event);
     } else if (event.type === "barista") {
@@ -373,7 +425,11 @@ class RoxyBaristaCard extends HTMLElement {
     const newest = this._barista?.shots[0]?.id;
     const other = this._barista && this._barista.entry_id !== event.entry_id;
     this._barista = event;
-    if (other) this._details.clear();
+    if (other) {
+      this._details.clear();
+      this._draft = this._millDraft = this._shotDraft = null;
+    }
+    if (!event.shots.some((shot) => shot.id === this._shotDraft?.id)) this._shotDraft = null;
     if (this._live && event.shots[0]?.id !== newest) {
       clearTimeout(this._finish);
       this._live = null;
@@ -442,6 +498,25 @@ class RoxyBaristaCard extends HTMLElement {
     return this._barista.beans.find((beans) => beans.id === id);
   }
 
+  _grinder(id) {
+    return this._barista.grinders.find((grinder) => grinder.id === id);
+  }
+
+  /** Name der Mühle, wenn es etwas zu unterscheiden gibt. */
+  _grinderName(id) {
+    const grinder = this._grinder(id);
+    return grinder && (grinder.named || this._barista.grinders.length > 1) ? grinder.name : null;
+  }
+
+  /** Raumklima in Kurzform, null ohne Messwerte. */
+  _climate(room, words = false) {
+    const facts = [
+      room?.temp_c != null && `${this._number(room.temp_c)} °C`,
+      room?.humidity != null && `${this._number(room.humidity, 0)} %${words ? ` ${this._t.humidity}` : ""}`,
+    ].filter(Boolean);
+    return facts.length ? facts.join(words ? " · " : ", ") : null;
+  }
+
   _number(value, digits = 1) {
     return value.toLocaleString(this._language, { maximumFractionDigits: digits });
   }
@@ -473,7 +548,7 @@ class RoxyBaristaCard extends HTMLElement {
     const section = this._sections[name];
     const active = this.shadowRoot.activeElement;
     const key = section.contains(active) ? active.dataset.key : undefined;
-    const typed = active?.tagName === "INPUT" ? active.value : undefined;
+    const typed = ["INPUT", "TEXTAREA"].includes(active?.tagName) ? active.value : undefined;
     section.replaceChildren(...children.flat().filter(Boolean));
     section.hidden = section.childElementCount === 0;
     if (key === undefined) return;
@@ -673,25 +748,13 @@ class RoxyBaristaCard extends HTMLElement {
       "beans",
       el("h3", {}, this._t.beans),
       el("div", { class: "chips" }, chips),
-      this._draft ? this._editor() : this._mill(mayChange),
+      this._draft ? this._editor() : this._beanFacts(mayChange),
+      this._millDraft ? this._millEditor() : this._mill(mayChange),
     );
   }
 
-  _mill(mayChange) {
-    const { grind_step: step } = this._barista;
-    const grind = this._grind ?? this._barista.grind;
+  _beanFacts(mayChange) {
     const beans = this._current;
-    const set = async (value) => {
-      if (!Number.isFinite(value) || value < 0 || value === grind) return;
-      // Sofort anzeigen, damit auch schnelle Klicks aufeinander aufbauen.
-      this._grind = Math.round(value * 100) / 100;
-      this._grinding++;
-      this._renderBeans();
-      await this._do("grind", { value: this._grind });
-      if (--this._grinding) return;
-      this._grind = null;
-      this._renderSoon();
-    };
     const facts = [beans.roast && this._roast(beans.roast), this._t.shots(beans.shots)];
     return el(
       "div",
@@ -706,6 +769,55 @@ class RoxyBaristaCard extends HTMLElement {
             () => this._edit({ id: beans.id, name: beans.named ? beans.name : "", roast: beans.roast }),
             { class: "round", key: "beans-edit", "aria-label": this._t.editBeans, title: this._t.editBeans },
             icon("edit"),
+          ),
+      ),
+    );
+  }
+
+  _mill(mayChange) {
+    const { grind_step: step, grinders, grinder: used } = this._barista;
+    const grind = this._grind ?? this._barista.grind;
+    const grinder = this._grinder(used);
+    const set = async (value) => {
+      if (!Number.isFinite(value) || value < 0 || value === grind) return;
+      // Sofort anzeigen, damit auch schnelle Klicks aufeinander aufbauen.
+      this._grind = Math.round(value * 100) / 100;
+      this._grinding++;
+      this._renderBeans();
+      await this._do("grind", { value: this._grind });
+      if (--this._grinding) return;
+      this._grind = null;
+      this._renderSoon();
+    };
+    const edit = (draft) => {
+      this._millDraft = draft;
+      this._confirming = null;
+      this._renderBeans();
+      this._sections.beans.querySelector("#mill-name")?.focus();
+    };
+    return el(
+      "div",
+      { class: "mill" },
+      el(
+        "div",
+        { class: "facts" },
+        grinders.length > 1
+          ? this._choice("grinder", this._t.grinder, grinders, used, (id) =>
+              this._do("grinder/select", { grinder: id }), !mayChange)
+          : el("span", {}, grinder.named ? `${this._t.grinder} ${grinder.name}` : this._t.grinder),
+        mayChange &&
+          this._button(
+            this._t.editGrinder,
+            () => edit({ ...grinder, name: grinder.named ? grinder.name : "" }),
+            { class: "round", key: "mill-edit", "aria-label": this._t.editGrinder, title: this._t.editGrinder },
+            icon("edit"),
+          ),
+        mayChange &&
+          this._button(
+            this._t.newGrinder,
+            () => edit({ name: "", grind_step: 1, finer_is_smaller: true }),
+            { class: "round", key: "mill-add", "aria-label": this._t.newGrinder, title: this._t.newGrinder },
+            icon("plus"),
           ),
       ),
       el(
@@ -723,6 +835,81 @@ class RoxyBaristaCard extends HTMLElement {
         this._button("+", () => set(grind + step), {
           class: "round", "aria-label": this._t.grindUp, disabled: !mayChange || grind === null,
         }, icon("plus")),
+      ),
+    );
+  }
+
+  /** Auswahlliste für Bohnen oder Mühlen. */
+  _choice(key, label, items, chosen, choose, disabled = false) {
+    return el(
+      "select",
+      {
+        "aria-label": label,
+        title: label,
+        "data-key": key,
+        disabled,
+        onchange: (event) => choose(Number(event.target.value)),
+      },
+      !items.some((item) => item.id === chosen) && el("option", { value: "", selected: true, disabled: true }, "–"),
+      items.map((item) => el("option", { value: item.id, selected: item.id === chosen }, item.name)),
+    );
+  }
+
+  _millEditor() {
+    const draft = this._millDraft;
+    const known = this._grinder(draft.id);
+    const close = () => {
+      this._millDraft = null;
+      this._confirming = null;
+      this._renderBeans();
+    };
+    const save = async (event) => {
+      event.preventDefault();
+      const data = {};
+      // Nur schicken, was sich geändert hat: Sonst gälten die Einstellungen der Integration nicht mehr.
+      for (const key of ["grind_step", "finer_is_smaller"]) {
+        if (!known || draft[key] !== known[key]) data[key] = draft[key];
+      }
+      const done = known
+        ? await this._do("grinder/update", { grinder: known.id, name: draft.name, ...data })
+        : await this._do("grinder/add", { name: draft.name, ...data });
+      if (done) close();
+    };
+    return el(
+      "form",
+      { class: "editor", onsubmit: save },
+      el("label", { for: "mill-name" }, this._t.grinder),
+      el("input", {
+        id: "mill-name", type: "text", maxlength: 40, autocomplete: "off", "data-key": "mill-name",
+        placeholder: this._t.grinderPlaceholder, value: draft.name,
+        oninput: (event) => (draft.name = event.target.value),
+      }),
+      el("label", { for: "mill-step" }, this._t.grindStep),
+      el("input", {
+        id: "mill-step", type: "number", inputmode: "decimal", min: 0.01, max: 100, step: "any", required: true,
+        "data-key": "mill-step", value: draft.grind_step,
+        oninput: (event) => (draft.grind_step = event.target.valueAsNumber),
+      }),
+      this._segments(
+        this._t.direction,
+        [[true, this._t.finerSmaller], [false, this._t.finerLarger]],
+        draft.finer_is_smaller,
+        (smaller) => {
+          draft.finer_is_smaller = smaller;
+          this._renderBeans();
+        },
+      ),
+      el(
+        "div",
+        { class: "actions" },
+        el("button", { type: "submit", class: "primary", "data-key": "mill-save" }, this._t.save),
+        this._button(this._t.cancel, close, { class: "quiet", key: "mill-cancel" }),
+        known &&
+          this._barista.grinders.length > 1 &&
+          this._deleteButton("grinder", this._t.remove, this._t.removeGrinder(known.shots), () => {
+            close();
+            this._do("grinder/delete", { grinder: known.id });
+          }),
       ),
     );
   }
@@ -812,12 +999,14 @@ class RoxyBaristaCard extends HTMLElement {
       return;
     }
     const newest = shot.id === this._barista.shots[0].id;
-    const good = this._reference(shot.beans, shot.id);
+    const good = this._reference(shot.beans, shot.grinder, shot.id);
     const facts = [
       this._beans(shot.beans).name,
+      this._grinderName(shot.grinder),
       shot.grind !== null && `${this._t.grind} ${this._number(shot.grind, 2)}`,
       `${this._t.dose} ${this._number(shot.dose)} g`,
       `${this._number(shot.temp)} °C`,
+      this._climate(shot.room) && `${this._t.room} ${this._climate(shot.room)}`,
     ];
     const curve = this._detail(shot)?.curve;
     this._swap(
@@ -830,6 +1019,7 @@ class RoxyBaristaCard extends HTMLElement {
         !newest && this._button(this._t.backToLast, () => this._select(null), { class: "quiet" }),
       ),
       el("p", { class: "facts" }, facts.filter(Boolean).join(" · ")),
+      shot.saved && this._shotDraft?.id !== shot.id && this._savedAs(shot),
       !shot.complete && el("p", { class: "facts" }, this._t.incomplete),
       this._tiles(
         [this._t.time, `${this._number(shot.duration, 0)} s`, good && `${this._number(good.duration, 0)} s`],
@@ -841,14 +1031,14 @@ class RoxyBaristaCard extends HTMLElement {
         ? this._chart({ curve, target: shot.target, range: shot.good_range, good, shot })
         : el("div", { class: "chart loading" }),
       curve && this._table(curve),
-      this._barista.may_change && this._shotActions(shot),
+      this._barista.may_change && (this._shotDraft?.id === shot.id ? this._shotEditor(shot) : this._shotActions(shot)),
     );
   }
 
   _renderLive() {
     const { curve, target } = this._live;
     const last = (key) => curve[key].at(-1) ?? 0;
-    const good = this._reference(this._barista.current);
+    const good = this._reference(this._barista.current, this._barista.grinder);
     this._swap(
       "shot",
       el(
@@ -867,10 +1057,12 @@ class RoxyBaristaCard extends HTMLElement {
     );
   }
 
-  /** Der letzte gute Bezug mit diesen Bohnen als Vergleich. */
-  _reference(beansId, except) {
-    const id = this._beans(beansId).good;
-    return id === except ? undefined : this._barista.shots.find((shot) => shot.id === id);
+  /** Der letzte gute Bezug mit diesen Bohnen und dieser Mühle als Vergleich. */
+  _reference(beansId, grinderId, except) {
+    const { good } = this._beans(beansId);
+    return this._barista.shots.find(
+      ({ id, grinder }) => id !== except && grinder === grinderId && good.includes(id),
+    );
   }
 
   _tiles(...tiles) {
@@ -893,21 +1085,85 @@ class RoxyBaristaCard extends HTMLElement {
     return el(
       "div",
       { class: "actions" },
+      this._button(
+        shot.saved ? this._t.editShot : this._t.saveShot,
+        () => {
+          this._shotDraft = { id: shot.id, name: shot.name ?? "", note: shot.note ?? "" };
+          this._confirming = null;
+          this._renderShot();
+          this._sections.shot.querySelector("#shot-name")?.focus();
+        },
+        { class: "outline", key: "shot-save" },
+      ),
+      this._button(
+        this._t.repeatShot,
+        async () => {
+          if (!(await this._do("shot/repeat", { shot: shot.id }))) return;
+          this._select(null);
+          this._sections.advice.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        },
+        { class: "outline", key: "shot-repeat" },
+      ),
       this._barista.beans.length > 1 &&
-        el(
-          "select",
-          {
-            "aria-label": this._t.moveShot,
-            title: this._t.moveShot,
-            "data-key": "move",
-            onchange: (event) => this._do("shot/move", { shot: shot.id, beans: Number(event.target.value) }),
-          },
-          this._barista.beans.map((beans) =>
-            el("option", { value: beans.id, selected: beans.id === shot.beans }, beans.name),
-          ),
-        ),
+        this._choice("move", this._t.moveShot, this._barista.beans, shot.beans, (beans) =>
+          this._do("shot/move", { shot: shot.id, beans })),
+      this._barista.grinders.length > 1 &&
+        this._choice("move-grinder", this._t.moveGrinder, this._barista.grinders, shot.grinder, (grinder) =>
+          this._do("shot/update", { shot: shot.id, grinder })),
       this._deleteButton(`shot-${shot.id}`, this._t.removeShot, this._t.really, () =>
         this._do("shot/delete", { shot: shot.id }),
+      ),
+    );
+  }
+
+  _savedAs(shot) {
+    return el(
+      "div",
+      { class: "saved" },
+      icon("star"),
+      el(
+        "div",
+        {},
+        el("strong", {}, shot.name ?? this._t.saved),
+        shot.note && el("p", { class: "note" }, shot.note),
+      ),
+    );
+  }
+
+  _shotEditor(shot) {
+    const draft = this._shotDraft;
+    const close = () => {
+      this._shotDraft = null;
+      this._renderShot();
+    };
+    const save = async (event) => {
+      event.preventDefault();
+      if (await this._do("shot/update", { shot: shot.id, saved: true, name: draft.name, note: draft.note })) close();
+    };
+    return el(
+      "form",
+      { class: "editor", onsubmit: save },
+      el("label", { for: "shot-name" }, this._t.shotName),
+      el("input", {
+        id: "shot-name", type: "text", maxlength: 40, autocomplete: "off", "data-key": "shot-name",
+        placeholder: this._t.shotPlaceholder, value: draft.name,
+        oninput: (event) => (draft.name = event.target.value),
+      }),
+      el("label", { for: "shot-note" }, this._t.note),
+      el("textarea", {
+        id: "shot-note", rows: 2, maxlength: 1000, "data-key": "shot-note",
+        placeholder: this._t.notePlaceholder, value: draft.note,
+        oninput: (event) => (draft.note = event.target.value),
+      }),
+      el(
+        "div",
+        { class: "actions" },
+        el("button", { type: "submit", class: "primary", "data-key": "shot-submit" }, this._t.save),
+        this._button(this._t.cancel, close, { class: "quiet", key: "shot-cancel" }),
+        shot.saved &&
+          this._button(this._t.unsaveShot, async () => {
+            if (await this._do("shot/update", { shot: shot.id, saved: false })) close();
+          }, { class: "quiet" }),
       ),
     );
   }
@@ -1126,6 +1382,7 @@ class RoxyBaristaCard extends HTMLElement {
       return;
     }
     const older = shot && shot.id !== this._barista.shots[0].id;
+    const repeated = older ? null : this._barista.shots.find(({ id }) => id === this._barista.repeat);
     const { headline, text } = (older ? this._detail(shot) : this._barista) ?? {};
     if (!headline) {
       this._swap("advice");
@@ -1136,6 +1393,12 @@ class RoxyBaristaCard extends HTMLElement {
       el("h3", {}, `${this._t.barista} · ${older ? this._t.onThisShot : this._t.next}`),
       el("p", { class: "headline" }, headline),
       el("p", {}, text),
+      repeated?.note && el("p", { class: "note facts" }, repeated.note),
+      repeated && this._barista.may_change &&
+        el("div", { class: "actions" },
+          this._button(this._t.stopRepeating, () => this._do("shot/repeat", { shot: null }), { class: "outline" })),
+      !older && this._climate(this._room) &&
+        el("p", { class: "facts" }, `${this._t.roomNow}: ${this._climate(this._room, true)}`),
     );
   }
 
@@ -1143,6 +1406,7 @@ class RoxyBaristaCard extends HTMLElement {
 
   _select(id) {
     this._selected = id;
+    this._shotDraft = null;
     this._confirming = null;
     this._render();
     if (this._sections.shot.getBoundingClientRect().top < 0) {
@@ -1156,9 +1420,15 @@ class RoxyBaristaCard extends HTMLElement {
       this._swap("history");
       return;
     }
-    const shown = this._onlyCurrent ? shots.filter((shot) => shot.beans === current) : shots;
-    const filter = (only) => {
-      this._onlyCurrent = only;
+    const filters = [
+      ["all", this._t.all, () => true],
+      beans.length > 1 && ["beans", this._t.theseBeans, (shot) => shot.beans === current],
+      shots.some((shot) => shot.saved) && ["saved", this._t.saved, (shot) => shot.saved],
+    ].filter(Boolean);
+    const [active, , matches] = filters.find(([key]) => key === this._filter) ?? filters[0];
+    const shown = shots.filter(matches);
+    const filter = (key) => {
+      this._filter = key;
       this._rows = HISTORY_ROWS;
       this._renderHistory();
     };
@@ -1168,8 +1438,7 @@ class RoxyBaristaCard extends HTMLElement {
         "div",
         { class: "title" },
         el("h3", {}, this._t.history),
-        beans.length > 1 &&
-          this._segments(this._t.history, [[false, this._t.all], [true, this._t.theseBeans]], this._onlyCurrent, filter),
+        filters.length > 1 && this._segments(this._t.history, filters, active, filter),
       ),
       el("ul", {}, shown.slice(0, this._rows).map((shot) => this._row(shot))),
       shown.length > this._rows &&
@@ -1182,6 +1451,7 @@ class RoxyBaristaCard extends HTMLElement {
 
   _row(shot) {
     const facts = [
+      this._grinderName(shot.grinder),
       shot.grind !== null && `${this._t.grind} ${this._number(shot.grind, 2)}`,
       `1:${this._number(shot.ratio)}`,
       `${this._number(shot.duration, 0)} s`,
@@ -1194,7 +1464,13 @@ class RoxyBaristaCard extends HTMLElement {
         String(shot.id),
         () => this._select(shot.id === this._barista.shots[0].id ? null : shot.id),
         { class: "row", key: `row-${shot.id}`, "aria-current": shot.id === this._shot.id ? "true" : undefined },
-        el("span", { class: "main" }, `${this._when(shot.at)} · ${this._beans(shot.beans).name}`),
+        el(
+          "span",
+          { class: "main" },
+          shot.saved && icon("star"),
+          shot.name && el("strong", {}, `${shot.name} · `),
+          `${this._when(shot.at)} · ${this._beans(shot.beans).name}`,
+        ),
         el("span", { class: `taste ${shot.taste === "good" ? "good" : ""}` },
           shot.taste ? this._taste(shot.taste) : this._t.unrated),
         el("span", { class: "facts" }, facts.filter(Boolean).join(" · ")),
@@ -1338,7 +1614,7 @@ button:disabled { cursor: default; }
 .chip.add { border-style: dashed; color: var(--soft); }
 .chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 @media (hover: hover) {
-  .chip:not([aria-pressed="true"]):not(:disabled):hover, .round:not(:disabled):hover, .quiet:hover, .row:hover {
+  .chip:not([aria-pressed="true"]):not(:disabled):hover, .round:not(:disabled):hover, .quiet:hover, .outline:hover, .row:hover {
     background: color-mix(in srgb, var(--ink) 6%, transparent);
   }
 }
@@ -1352,7 +1628,8 @@ button:disabled { cursor: default; }
 [aria-pressed="true"] .bean { border-color: var(--on-accent); }
 
 .mill { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
-.mill .facts { display: flex; align-items: center; gap: 4px; }
+.mill .facts { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.mill select { max-width: 180px; height: 36px; margin-inline-end: 4px; color: var(--ink); }
 .stepper { display: flex; align-items: center; gap: 6px; }
 .stepper label { color: var(--soft); margin-inline-end: 4px; }
 .round { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; }
@@ -1360,17 +1637,24 @@ button:disabled { cursor: default; }
 .round:disabled { opacity: .4; }
 .stepper input { width: 64px; text-align: center; font-size: 18px; font-weight: 600; appearance: textfield; -moz-appearance: textfield; }
 input::-webkit-inner-spin-button, input::-webkit-outer-spin-button { appearance: none; margin: 0; }
-input, select {
+input, select, textarea {
   height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: transparent;
 }
+textarea { font: inherit; color: inherit; height: auto; min-height: 64px; padding: 8px 10px; resize: vertical; }
 select option { color: var(--ink); background: var(--surface); }
 .editor { display: flex; flex-direction: column; gap: 10px; }
 .editor label { color: var(--soft); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .actions select { max-width: 100%; height: 36px; }
-.primary, .quiet, .danger { min-height: 36px; padding: 6px 14px; border-radius: 10px; font-weight: 500; }
+.primary, .quiet, .danger, .outline { min-height: 36px; padding: 6px 14px; border-radius: 10px; font-weight: 500; }
 .primary { background: var(--accent); color: var(--on-accent); }
 .quiet { color: var(--soft); }
+.outline { border: 1px solid var(--line); }
+.saved { display: flex; gap: 8px; }
+.saved .icon, .row .icon { fill: var(--warning); }
+.note { white-space: pre-line; overflow-wrap: anywhere; }
+.row .icon { width: 16px; height: 16px; margin-inline-end: 4px; vertical-align: -3px; }
+.row strong { font-weight: 600; }
 .danger { background: var(--danger); color: #fff; }
 .segments { display: flex; border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
 .segments button { flex: 1 1 auto; min-height: 32px; padding: 4px 10px; border-radius: 7px; color: var(--soft); }
@@ -1449,7 +1733,7 @@ if (!customElements.get("roxy-barista-card")) {
   window.customCards.push({
     type: "roxy-barista-card",
     name: "Roxy Barista",
-    description: "Bezugskurve, Bewertung, Rat, Bohnen und Verlauf / Shot curve, rating, advice, beans and history",
+    description: "Bezugskurve, Bewertung, Rat, Bohnen, Mühlen und Verlauf / Shot curve, rating, advice, beans, grinders and history",
     preview: true,
     documentationURL: "https://github.com/SebasJPS/Roxy-listening-App",
   });
