@@ -1512,7 +1512,8 @@ class RoxyBaristaCard extends HTMLElement {
 
   _renderHistory() {
     const { shots = [], beans = [], current } = this._barista ?? {};
-    if (shots.length < 2) {
+    // Ein einziger Bezug steht schon oben, außer es sind inzwischen andere Bohnen in der Mühle.
+    if (!shots.length || (shots.length === 1 && this._latest)) {
       this._swap("history");
       return;
     }
