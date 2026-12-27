@@ -368,6 +368,7 @@ def _release(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, A
 _SHOT = {vol.Required("shot"): int}
 _BEANS = {vol.Required("beans"): int}
 _GRINDER = {vol.Required("grinder"): int}
+_GRIND = vol.All(vol.Coerce(float), vol.Range(0, MAX_GRIND))
 _TEXT = vol.Any(None, str)
 _MILL = {
     vol.Optional("name"): _TEXT,
@@ -419,11 +420,13 @@ def _delete_shot(barista: Barista, msg: dict[str, Any]) -> None:
         vol.Optional("saved"): bool,
         vol.Optional("name"): _TEXT,
         vol.Optional("note"): _TEXT,
+        vol.Optional("beans"): int,
         vol.Optional("grinder"): int,
+        vol.Optional("grind"): vol.Any(None, _GRIND),
     },
 )
 def _update_shot(barista: Barista, msg: dict[str, Any]) -> None:
-    keys = ("saved", "name", "note", "grinder")
+    keys = ("saved", "name", "note", "beans", "grinder", "grind")
     barista.async_update_shot(msg["shot"], **{key: msg[key] for key in keys if key in msg})
 
 
@@ -456,7 +459,7 @@ def _mill_changes(msg: dict[str, Any]) -> dict[str, Any]:
     return {key: msg[key] for key in ("name", "grind_step", "finer_is_smaller") if key in msg}
 
 
-@_command("grind", {vol.Required("value"): vol.All(vol.Coerce(float), vol.Range(0, MAX_GRIND))})
+@_command("grind", {vol.Required("value"): _GRIND})
 def _grind(barista: Barista, msg: dict[str, Any]) -> None:
     barista.async_set_grind(msg["value"])
 

@@ -61,6 +61,8 @@ Auf der Seite „Roxy“ geht das per Antippen. Dort kannst du Sorten auch umben
 
 Jeder Bezug, den Home Assistant mitliest, landet von selbst im Verlauf. Einen besonders guten hältst du mit **Bezug speichern** fest, auf Wunsch mit Name und Notiz, zum Beispiel dem Profil in der Roxy-App. Gespeicherte Bezüge werden nie automatisch gelöscht und haben im Verlauf einen eigenen Filter.
 
+Angezeigt wird immer der letzte Bezug mit den Bohnen, die gerade in der Mühle sind. Hast du die Bohnen erst nach dem Bezug umgestellt, bietet dir die Seite eine Stunde lang an, ihn umzuhängen. Bohnen, Mühle und Mahlgrad eines Bezugs änderst du mit **Berichtigen**, bei gespeicherten mit **Bearbeiten**.
+
 **Wiederholen** stellt Bohnen, Mühle und Mahlgrad auf der Seite „Roxy“ wieder so ein wie damals und nennt dir das ganze Rezept: Mahlgrad, Siebgewicht, Temperatur und Menge. An der Mühle und in der Roxy-App stellst du es selbst ein.
 
 Mit den gespeicherten Bezügen der Roxy-App hat das nichts zu tun: Home Assistant kann sie weder lesen noch dort welche ablegen. Bezüge, die du mit verbundener App machst, sieht es nicht.
@@ -102,7 +104,7 @@ Nach der Einrichtung steht **Roxy** in der Seitenleiste. Dort findest du:
 - **Bewertung und Rat**, auch nachträglich für frühere Bezüge.
 - **Bohnen, Mühle und Mahlgrad** mit einem Tipp gewechselt oder verstellt.
 - **Schalter „Roxy-App benutzen“:** An gibt Home Assistant Maschine und Waage für die Apps frei, aus verbindet es sich wieder. Er bleibt an, bis du ihn ausschaltest, auch nach einem Neustart. Solange er an ist, zeichnet Home Assistant keine Bezüge auf.
-- **Verlauf** aller gespeicherten Bezüge mit Bohnen, Mahlgrad, Siebgewicht und Bewertung von damals. Hast du vergessen, die Bohnen zu wechseln, ordnest du den Bezug dort der richtigen Sorte zu.
+- **Verlauf** aller gespeicherten Bezüge mit Bohnen, Mahlgrad, Siebgewicht und Bewertung von damals. Hast du vergessen, die Bohnen zu wechseln, öffnest du den Bezug dort und ordnest ihn mit **Berichtigen** der richtigen Sorte zu.
 
 Dasselbe gibt es als Karte für deine eigenen Dashboards: *Karte hinzufügen* und nach „Roxy Barista“ suchen, oder als YAML:
 

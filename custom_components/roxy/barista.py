@@ -533,25 +533,40 @@ class Barista:
     @callback
     def async_move_shot(self, shot_id: int, beans_id: int) -> None:
         """Bezug anderen Bohnen zuordnen, falls er vor dem Umstellen lief."""
-        index = self._index(shot_id)
-        others = self.shots_with(self._beans(beans_id).id)
-        if others and self._index(others[-1].id) < index:
-            self._conclude(beans_id)
-        self.shots[index] = replace(self.shots[index], beans=beans_id, change=None)
-        self._async_changed()
+        self.async_update_shot(shot_id, beans=beans_id)
 
     @callback
     def async_update_shot(self, shot_id: int, **changes: Any) -> None:
-        """Bezug speichern, benennen, eine Notiz dazu schreiben oder die Mühle berichtigen."""
+        """Bezug speichern, benennen, eine Notiz dazu schreiben oder berichtigen, womit er lief."""
         index = self._index(shot_id)
+        before = self.shots[index]
         if "name" in changes:
             changes["name"] = _clean(changes["name"])
         if "note" in changes:
             changes["note"] = (changes["note"] or "").strip()[:MAX_NOTE].strip() or None
         if "grinder" in changes:
-            changes |= {"grinder": self._mill(changes["grinder"]).id, "change": None}
-        self.shots[index] = replace(self.shots[index], **changes)
+            self._mill(changes["grinder"])
+        if "beans" in changes:
+            others = self.shots_with(self._beans(changes["beans"]).id)
+            if others and self._index(others[-1].id) < index:
+                self._conclude(changes["beans"])
+        after = replace(self.shots[index], **changes)
+        if _made_with(after) != _made_with(before):
+            after = replace(after, change=None)
+            if before is self.last_shot and not self._moved_on:
+                self._correct(before, after)
+        self.shots[index] = after
         self._async_changed()
+
+    def _correct(self, before: Shot, after: Shot) -> None:
+        """Lief der letzte Bezug mit etwas anderem, ist es das, was jetzt an der Maschine steht."""
+        grind = after.grind
+        if after.grinder == before.grinder and self.grind != before.grind:
+            grind = self.grind  # seither verstellt
+        if (after.beans, after.grinder) != (self._current, self._grinder):
+            self._repeat = None
+        self._current, self._grinder = after.beans, after.grinder
+        self._keep_grind(grind)
 
     @callback
     def async_repeat(self, shot_id: int | None) -> None:
@@ -875,6 +890,11 @@ class Barista:
 
     async def async_remove(self) -> None:
         await self._store.async_remove()
+
+
+def _made_with(shot: Shot) -> tuple[int, int | None, float | None]:
+    """Bohnen, Mühle und Mahlgrad."""
+    return shot.beans, shot.grinder, shot.grind
 
 
 def _clean(name: str | None) -> str | None:
