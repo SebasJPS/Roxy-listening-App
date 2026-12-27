@@ -167,6 +167,22 @@ def test_another_grinder_starts_over(barista: Barista) -> None:
     )
 
 
+def test_failures_on_another_grinder_do_not_count(barista: Barista) -> None:
+    """Was mit der einen Mühle nicht half, spricht bei der anderen nicht gegen die Bohnen."""
+    barista.async_new_beans("Brasil")
+    for _ in range(4):
+        brew(barista, FITS)
+        rate(barista, Taste.SOUR)
+    barista.async_new_grinder("Niche")
+    assert barista.history == []
+    brew(barista, FITS)
+    rate(barista, Taste.SOUR)
+    assert barista.advice.primary.lever is Lever.MORE_YIELD
+    assert barista.history == []
+    barista.async_select_grinder(1)
+    assert len(barista.history) == 4
+
+
 def test_grinders_are_managed_like_beans(barista: Barista) -> None:
     barista.async_update_grinder(1, name="Eureka", grind_step=0.25)
     assert (barista.grinder.name, barista.setup.grind_step) == ("Eureka", 0.25)

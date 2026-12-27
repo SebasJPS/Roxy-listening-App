@@ -228,7 +228,7 @@ class Barista:
     def history(self) -> list[Rating]:
         """Frühere Rückmeldungen zu den Bohnen in der Mühle."""
         shots = self.shots if self._moved_on else self.shots[:-1]
-        return self._ratings(self._current, shots)
+        return self._ratings(self._current, self._grinder, shots)
 
     @property
     def _moved_on(self) -> bool:
@@ -322,8 +322,9 @@ class Barista:
     def good_shot(self, beans_id: int, grinder_id: int | None = None) -> Shot | None:
         """Vorlage: der letzte gute Bezug mit diesen Bohnen, auf Wunsch mit einer Mühle."""
         shots = self.shots_with(beans_id, grinder_id)
-        good = last_good(self._ratings(beans_id, shots))
-        return next((s for s in reversed(shots) if good and self.brew(s) == good), None)
+        good = last_good(self._rated(shots))
+        rated = [s for s in reversed(shots) if s.taste is Taste.GOOD]
+        return next((s for s in rated if good and self.brew(s) == good), None)
 
     def _beans(self, beans_id: int) -> Beans:
         for beans in self.beans:
@@ -343,15 +344,22 @@ class Barista:
                 return index
         raise KeyError(shot_id)
 
-    def _ratings(self, beans_id: int, shots: list[Shot]) -> list[Rating]:
-        rated = [s for s in shots if s.beans == beans_id and s.taste is not None]
-        return [Rating(s.taste, self.brew(s), s.change) for s in rated[-MAX_FEEDBACK:]]
+    def _ratings(self, beans_id: int, grinder_id: int | None, shots: list[Shot]) -> list[Rating]:
+        """Rückmeldungen zu Bohnen und Mühle. Was an einer anderen nicht half, zählt hier nicht."""
+        return self._rated(
+            [s for s in shots if s.beans == beans_id and s.grinder == grinder_id]
+        )
+
+    def _rated(self, shots: list[Shot]) -> list[Rating]:
+        rated = [s for s in shots if s.taste is not None][-MAX_FEEDBACK:]
+        return [Rating(s.taste, self.brew(s), s.change) for s in rated]
 
     # ------------------------------------------------------------------ Was er sagt
 
     def advice_on(self, shot: Shot) -> Advice:
         """Der Rat zu einem Bezug; ohne Rückmeldung nur, was die Messwerte hergeben."""
-        history = self._ratings(shot.beans, self.shots[: self._index(shot.id)])
+        before = self.shots[: self._index(shot.id)]
+        history = self._ratings(shot.beans, shot.grinder, before)
         if shot.taste is None:
             return check(self.brew(shot), history)
         return advise(shot.taste, self.brew(shot), shot.strength, history)

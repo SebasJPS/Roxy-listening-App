@@ -999,7 +999,7 @@ class RoxyBaristaCard extends HTMLElement {
       return;
     }
     const newest = shot.id === this._barista.shots[0].id;
-    const good = this._reference(shot.beans, shot.id);
+    const good = this._reference(shot.beans, shot.grinder, shot.id);
     const facts = [
       this._beans(shot.beans).name,
       this._grinderName(shot.grinder),
@@ -1038,7 +1038,7 @@ class RoxyBaristaCard extends HTMLElement {
   _renderLive() {
     const { curve, target } = this._live;
     const last = (key) => curve[key].at(-1) ?? 0;
-    const good = this._reference(this._barista.current);
+    const good = this._reference(this._barista.current, this._barista.grinder);
     this._swap(
       "shot",
       el(
@@ -1057,10 +1057,12 @@ class RoxyBaristaCard extends HTMLElement {
     );
   }
 
-  /** Der letzte gute Bezug mit diesen Bohnen als Vergleich. */
-  _reference(beansId, except) {
-    const id = this._beans(beansId).good;
-    return id === except ? undefined : this._barista.shots.find((shot) => shot.id === id);
+  /** Der letzte gute Bezug mit diesen Bohnen und dieser Mühle als Vergleich. */
+  _reference(beansId, grinderId, except) {
+    const { good } = this._beans(beansId);
+    return this._barista.shots.find(
+      ({ id, grinder }) => id !== except && grinder === grinderId && good.includes(id),
+    );
   }
 
   _tiles(...tiles) {

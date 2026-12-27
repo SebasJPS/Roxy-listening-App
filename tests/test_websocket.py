@@ -75,7 +75,7 @@ async def test_before_the_first_shot(card: Card) -> None:
     barista = card.state["barista"]
     assert (barista["shots"], barista["headline"], barista["text"]) == ([], None, None)
     assert barista["beans"] == [
-        {"id": 1, "name": "Bohnen 1", "named": False, "roast": None, "shots": 0, "good": None}
+        {"id": 1, "name": "Bohnen 1", "named": False, "roast": None, "shots": 0, "good": []}
     ]
     assert (barista["current"], barista["grind"], barista["grind_step"]) == (1, None, 1.0)
     assert card.state["machine"]["connected"] is True
@@ -189,7 +189,7 @@ async def test_rating(hass: HomeAssistant, roxy: SimpleNamespace, card: Card) ->
     assert hass.states.get("select.roxy_espresso_taste").state == "sour"
     barista = await card.change("rate", shot=1, taste="good")
     assert [shot["taste"] for shot in barista["shots"]] == ["sour", "good"]
-    assert barista["beans"][0]["good"] == 1
+    assert barista["beans"][0]["good"] == [1]
     barista = await card.change("rate", shot=2, taste=None)
     assert barista["shots"][0]["taste"] is None
 
@@ -334,6 +334,24 @@ async def test_saving_and_repeating(
     assert (barista["repeat"], barista["grind"]) == (1, 11)
     assert barista["headline"] == "Wiederholen: Mahlgrad 11 · 92 °C · 1:2"
     assert (await card.change("shot/repeat", shot=None))["repeat"] is None
+
+
+async def test_good_shot_of_each_grinder(
+    hass: HomeAssistant, roxy: SimpleNamespace, card: Card
+) -> None:
+    """Die Karte vergleicht nur Bezüge derselben Mühle und braucht deshalb zu jeder die Vorlage."""
+    await _brew(hass, roxy, card, FITS)
+    barista = await card.change("rate", shot=1, taste="good")
+    assert barista["beans"][0]["good"] == [1]
+    await card.change("grinder/add", name="Niche")
+    await _brew(hass, roxy, card, FITS)
+    barista = await card.change("rate", shot=2, taste="good")
+    assert barista["beans"][0]["good"] == [1, 2]
+    # Ein gleicher Bezug ohne Bewertung ist nicht die Vorlage.
+    await _brew(hass, roxy, card, FITS)
+    assert card.state["barista"]["beans"][0]["good"] == [1, 2]
+    barista = await card.change("grinder/delete", grinder=1)
+    assert barista["beans"][0]["good"] == [2]
 
 
 async def test_grinders(hass: HomeAssistant, roxy: SimpleNamespace, card: Card) -> None:

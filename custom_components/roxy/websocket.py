@@ -260,7 +260,12 @@ def _describe(barista: Barista, language: str) -> dict[str, Any]:
                 "named": beans.name is not None,
                 "roast": beans.roast,
                 "shots": len(barista.shots_with(beans.id)),
-                "good": (good := barista.good_shot(beans.id)) and good.id,
+                # die Vorlage zu jeder Mühle, mit der es eine gibt
+                "good": [
+                    good.id
+                    for grinder in barista.grinders
+                    if (good := barista.good_shot(beans.id, grinder.id)) is not None
+                ],
             }
             for beans in barista.beans
         ],
