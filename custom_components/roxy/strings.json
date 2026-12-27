@@ -22,7 +22,8 @@
       "init": {
         "menu_options": {
           "settings": "Settings",
-          "scale": "Scale"
+          "scale": "Scale",
+          "room": "Room climate"
         }
       },
       "settings": {
@@ -39,8 +40,8 @@
           "min_shot_seconds": "Shorter pump runs (e.g. flushing) are not counted as a shot.",
           "ready_delta": "The machine counts as ready when the heater is at most this far below the target temperature.",
           "dose_g": "How much coffee you put in the basket. The brew ratio is calculated from it.",
-          "grind_step": "How far you turn the grinder for one small step, e.g. 1 if it clicks or 0.25 on a stepless scale.",
-          "finer_is_smaller": "True for most grinders. Turn it off if yours grinds finer at larger numbers."
+          "grind_step": "How far you turn the grinder for one small step, e.g. 1 if it clicks or 0.25 on a stepless scale. Applies to grinders without a value of their own.",
+          "finer_is_smaller": "True for most grinders. Turn it off if yours grinds finer at larger numbers. Applies to grinders without a value of their own."
         }
       },
       "scale": {
@@ -48,6 +49,18 @@
         "description": "Choose your BOOKOO scale (Themis Mini or Themis Ultra). Home Assistant connects whenever it is switched on and shows its weight, flow, timer and battery. The scale accepts only one Bluetooth connection, so the BOOKOO app can only connect while the \"Release for Roxy app\" switch is on.",
         "data": {
           "scale": "Scale"
+        }
+      },
+      "room": {
+        "title": "Room climate",
+        "description": "Humidity and room temperature can change how fast the coffee runs through. The Barista stores both with every shot and tells you when they may explain a difference.\n\nLeave the fields empty to use the sensors of the area the Roxy is in. Found there: {found}",
+        "data": {
+          "room_temperature": "Temperature",
+          "room_humidity": "Humidity"
+        },
+        "data_description": {
+          "room_temperature": "Leave empty to use the sensor of the area.",
+          "room_humidity": "Leave empty to use the sensor of the area."
         }
       }
     },
@@ -133,6 +146,9 @@
           "medium": "Medium",
           "dark": "Dark"
         }
+      },
+      "grinder": {
+        "name": "Grinder"
       }
     },
     "sensor": {

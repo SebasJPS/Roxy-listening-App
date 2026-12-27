@@ -195,7 +195,7 @@ async def test_options_flow(hass: HomeAssistant) -> None:
     hass.config_entries.async_update_entry(entry, options={"scale": "11:22:33:44:55:66"})
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.MENU
-    assert result["menu_options"] == ["settings", "scale"]
+    assert result["menu_options"] == ["settings", "scale", "room"]
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "settings"}
     )

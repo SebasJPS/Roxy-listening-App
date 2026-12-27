@@ -7,7 +7,7 @@ Stand. Gespeichert werden nur Messwerte und Eingaben, der Rat wird daraus jedes 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from difflib import get_close_matches
 import logging
@@ -26,16 +26,19 @@ from .advice import (
     Lever,
     Rating,
     Roast,
+    Room,
     Setup,
     Strength,
     Taste,
     advise,
     check,
     last_good,
+    room_shift,
 )
 from .analysis import ShotMetrics, analyse
 from .const import CONF_DOSE, CONF_FINER_IS_SMALLER, CONF_GRIND_STEP, DOMAIN
 from .protocol import ShotResult
+from .room import RoomSensors
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,12 +48,13 @@ MAX_SHOTS = 100
 MAX_FEEDBACK = 20  # ältere Rückmeldungen sagen über diese Bohnen nichts mehr
 CURVE_POINTS = 100
 MAX_NAME = 40
+MAX_NOTE = 1000
 SIMILAR = 0.75  # so ähnlich muss ein gesprochener Name dem gespeicherten sein
 RECENT = timedelta(minutes=30)  # danach könnte ein anderer Kaffee gemeint sein
 
 
 class NameTaken(ValueError):
-    """Andere Bohnen heißen schon so."""
+    """Andere Bohnen oder eine andere Mühle heißen schon so."""
 
 
 @dataclass(frozen=True)
@@ -60,11 +64,35 @@ class Beans:
     id: int
     name: str | None = None
     roast: Roast | None = None
-    grind: float | None = None  # damit wurden sie zuletzt gemahlen
+    grinds: dict[int, float] = field(default_factory=dict)  # so standen die Mühlen zuletzt dafür
+
+    def as_dict(self) -> dict[str, Any]:
+        return {**vars(self), "grinds": {str(key): value for key, value in self.grinds.items()}}
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Beans:
-        return cls(**{**data, "roast": data["roast"] and Roast(data["roast"])})
+        data = dict(data)
+        if "grind" in data:  # bis 0.3.1 gab es nur eine Mühle
+            grind = data.pop("grind")
+            data["grinds"] = {} if grind is None else {1: grind}
+        return cls(
+            **{
+                **data,
+                "roast": data["roast"] and Roast(data["roast"]),
+                "grinds": {int(key): value for key, value in data["grinds"].items()},
+            }
+        )
+
+
+@dataclass(frozen=True)
+class Grinder:
+    """Eine Mühle. Ohne eigene Angaben gelten die aus den Einstellungen."""
+
+    id: int
+    name: str | None = None
+    grind: float | None = None  # so steht sie
+    grind_step: float | None = None
+    finer_is_smaller: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -84,6 +112,11 @@ class Shot:
     taste: Taste | None = None
     strength: Strength = Strength.NORMAL
     change: Change | None = None  # was vor dem nächsten Bezug geraten wurde
+    grinder: int | None = 1  # None: Die Mühle gibt es nicht mehr.
+    room: Room = Room()  # Raumklima während des Bezugs
+    saved: bool = False  # bleibt, bis ihn jemand löscht
+    name: str | None = None
+    note: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -91,6 +124,7 @@ class Shot:
             "at": self.at.isoformat(),
             "metrics": self.metrics.as_dict(),
             "change": self.change and asdict(self.change),
+            "room": asdict(self.room),
         }
 
     @classmethod
@@ -110,6 +144,7 @@ class Shot:
                     after=change["after"],
                     size=Strength(change["size"]),
                 ),
+                "room": Room(**data.get("room", {})),
             }
         )
 
@@ -129,6 +164,7 @@ class Barista:
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self._entry = entry
+        self.room = RoomSensors(hass, entry)
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
         )
@@ -136,7 +172,10 @@ class Barista:
         self.shots: list[Shot] = []  # der neueste zuletzt
         self.beans: list[Beans] = [Beans(1)]
         self._current = 1  # Bohnen in der Mühle
-        self._grind: float | None = None  # so steht die Mühle
+        self.grinders: list[Grinder] = [Grinder(1)]
+        self._grinder = 1  # Mühle, die gerade benutzt wird
+        self._repeat: int | None = None  # Bezug, der als Nächstes wiederholt wird
+        self._notice = (0, 0)  # was am Raum anders ist, damit die Texte rechtzeitig wechseln
         self._next_shot = 1
         # Rückmeldung, bevor es überhaupt einen Bezug gibt
         self._taste: Taste | None = None
@@ -167,9 +206,19 @@ class Barista:
         return self._beans(self._current)
 
     @property
+    def grinder(self) -> Grinder:
+        """Die Mühle, die gerade benutzt wird."""
+        return self._mill(self._grinder)
+
+    @property
     def grind(self) -> float | None:
         """Aktuelle Einstellung der Mühle."""
-        return self._grind if self.current.grind is None else self.current.grind
+        return self.current.grinds.get(self._grinder, self.grinder.grind)
+
+    @property
+    def repeating(self) -> Shot | None:
+        """Der Bezug, der als Nächstes wiederholt werden soll."""
+        return next((shot for shot in self.shots if shot.id == self._repeat), None)
 
     @property
     def roast(self) -> Roast | None:
@@ -178,16 +227,33 @@ class Barista:
     @property
     def history(self) -> list[Rating]:
         """Frühere Rückmeldungen zu den Bohnen in der Mühle."""
-        shots = self.shots if self._changed_beans else self.shots[:-1]
+        shots = self.shots if self._moved_on else self.shots[:-1]
         return self._ratings(self._current, shots)
 
     @property
-    def _changed_beans(self) -> bool:
-        """Sind seit dem letzten Bezug andere Bohnen in der Mühle?"""
-        return self.last_shot is not None and self.last_shot.beans != self._current
+    def _moved_on(self) -> bool:
+        """Sind seit dem letzten Bezug andere Bohnen oder eine andere Mühle dran?"""
+        last = self.last_shot
+        return last is not None and (last.beans, last.grinder) != (self._current, self._grinder)
 
     def name(self, beans: Beans, language: str) -> str:
         return beans.name or phrases.say("beans", language, id=beans.id)
+
+    def grinder_name(self, grinder: Grinder, language: str) -> str:
+        return grinder.name or phrases.say("grinder", language, id=grinder.id)
+
+    def _said_grinder(self, grinder_id: int | None, language: str) -> phrases.Mill | None:
+        """Die Mühle für einen Satz. Wer nur eine hat, muss nichts von ihr hören."""
+        if grinder_id is None or len(self.grinders) < 2:
+            return None
+        grinder = self._mill(grinder_id)
+        return phrases.Mill(self.grinder_name(grinder, language), grinder.name is not None)
+
+    def _said_beans(self, beans_id: int, grinder_id: int | None, language: str) -> str:
+        """Bohnen und, wenn es mehrere gibt, die Mühle dazu."""
+        name = self.name(self._beans(beans_id), language)
+        mill = self._said_grinder(grinder_id, language)
+        return mill.say("beans_from", language, beans=name) if mill else name
 
     def find_beans(self, name: str) -> Beans | None:
         """Bohnen nach ihrem Namen suchen, wie ihn die Spracherkennung verstanden hat."""
@@ -211,39 +277,65 @@ class Barista:
     def shot(self, shot_id: int) -> Shot:
         return self.shots[self._index(shot_id)]
 
-    def shots_with(self, beans_id: int) -> list[Shot]:
-        return [shot for shot in self.shots if shot.beans == beans_id]
+    def shots_with(self, beans_id: int, grinder_id: int | None = None) -> list[Shot]:
+        """Bezüge mit diesen Bohnen, auf Wunsch nur die mit einer bestimmten Mühle."""
+        return [
+            shot
+            for shot in self.shots
+            if shot.beans == beans_id and grinder_id in (None, shot.grinder)
+        ]
 
     @property
     def setup(self) -> Setup:
         """Was heute eingestellt ist."""
+        return self.setup_of(self._grinder)
+
+    def setup_of(self, grinder_id: int | None) -> Setup:
+        """Einstellungen mit den Angaben zu einer Mühle."""
         options = self._entry.options
         given = {
             key: options[key]
             for key in (CONF_DOSE, CONF_FINER_IS_SMALLER, CONF_GRIND_STEP)
             if key in options
         }
+        if grinder_id is not None:
+            grinder = self._mill(grinder_id)
+            own = {
+                CONF_GRIND_STEP: grinder.grind_step,
+                CONF_FINER_IS_SMALLER: grinder.finer_is_smaller,
+            }
+            given |= {key: value for key, value in own.items() if value is not None}
         return Setup(roast=self.roast, **given)
 
     def brew(self, shot: Shot) -> Brew:
         """Der Bezug, wie ihn die Regeln sehen."""
-        setup = replace(self.setup, roast=self._beans(shot.beans).roast)
+        setup = replace(self.setup_of(shot.grinder), roast=self._beans(shot.beans).roast)
         if shot.dose_g is not None:
             setup = replace(setup, dose_g=shot.dose_g)
-        return Brew(shot.metrics, setup, shot.grind)
+        return Brew(shot.metrics, setup, shot.grind, shot.grinder, shot.room)
 
-    def good_shot(self, beans_id: int) -> Shot | None:
-        """Vorlage: der letzte gute Bezug mit diesen Bohnen."""
-        good = last_good(self._ratings(beans_id, self.shots))
-        return next(
-            (s for s in reversed(self.shots_with(beans_id)) if good and self.brew(s) == good), None
-        )
+    def _recipe(self, shot: Shot) -> Brew:
+        """Zum Wiederholen. Der Mahlgrad einer Mühle, die es nicht mehr gibt, hilft nicht."""
+        brew = self.brew(shot)
+        return brew if shot.grinder is not None else replace(brew, grind=None)
+
+    def good_shot(self, beans_id: int, grinder_id: int | None = None) -> Shot | None:
+        """Vorlage: der letzte gute Bezug mit diesen Bohnen, auf Wunsch mit einer Mühle."""
+        shots = self.shots_with(beans_id, grinder_id)
+        good = last_good(self._ratings(beans_id, shots))
+        return next((s for s in reversed(shots) if good and self.brew(s) == good), None)
 
     def _beans(self, beans_id: int) -> Beans:
         for beans in self.beans:
             if beans.id == beans_id:
                 return beans
         raise KeyError(beans_id)
+
+    def _mill(self, grinder_id: int) -> Grinder:
+        for grinder in self.grinders:
+            if grinder.id == grinder_id:
+                return grinder
+        raise KeyError(grinder_id)
 
     def _index(self, shot_id: int) -> int:
         for index, shot in enumerate(self.shots):
@@ -282,12 +374,15 @@ class Barista:
 
     def headline(self, language: str) -> str | None:
         """Was für den nächsten Bezug zählt, in Kurzform für die Anzeige."""
-        if self._changed_beans:
+        if (shot := self.repeating) is not None:
+            return phrases.repeat_headline(self._recipe(shot), language)
+        if self._moved_on:
             before, good = self._before_changing()
             if good is not None:
                 return phrases.recipe_headline(self.brew(good), language)
             if before is None:
-                return phrases.say("show.no_shot_with", language)
+                known = self.shots_with(self._current)
+                return phrases.say("show.no_shot_on" if known else "show.no_shot_with", language)
             return self.headline_on(before, language)
         if self.last_shot is not None:
             return self.headline_on(self.last_shot, language)
@@ -295,41 +390,71 @@ class Barista:
 
     def text(self, language: str) -> str | None:
         """Was für den nächsten Bezug zählt, in ganzen Sätzen."""
-        if self._changed_beans:
+        if (shot := self.repeating) is not None:
+            beans = self.name(self._beans(shot.beans), language)
+            mill = self._said_grinder(shot.grinder, language)
+            text = phrases.repeat(self._recipe(shot), shot.name, beans, language, mill)
+        elif self._moved_on:
             return self.recall(language)
-        if self.last_shot is not None:
-            return self.text_on(self.last_shot, language)
+        elif self.last_shot is not None:
+            text = self.text_on(self.last_shot, language)
+        else:
+            text = None
+        if text is not None:
+            return self._with_notice(text, language)
         return self.advice and phrases.tell(self.advice, None, self._taste, language)
 
     def recall(self, language: str) -> str:
         """Was von früher über die Bohnen in der Mühle bekannt ist."""
         before, good = self._before_changing()
-        name = self.name(self.current, language)
+        name = self._said_beans(self._current, self._grinder, language)
         if good is not None:
-            return phrases.recipe(self.brew(good), name, language)
+            mill = self._said_grinder(good.grinder, language)
+            beans = self.name(self.current, language)
+            return self._with_notice(phrases.recipe(self.brew(good), beans, language, mill), language)
         if before is None:
             return phrases.say("no_shot_with", language, beans=name)
         text = self.text_on(before, language, ask=False)
-        return phrases.say("last_with", language, beans=name, text=text)
+        return self._with_notice(
+            phrases.say("last_with", language, beans=name, text=text), language
+        )
+
+    def _with_notice(self, text: str, language: str) -> str:
+        """Dazu sagen, was am Raum jetzt anders ist als bei dem Bezug, um den es geht."""
+        if (basis := self._basis) is None:
+            return text
+        return " ".join(filter(None, (text, phrases.room_now(self.room.now, basis.room, language))))
+
+    @property
+    def _basis(self) -> Shot | None:
+        """Auf diesen Bezug stützt sich, was für den nächsten gilt."""
+        if (shot := self.repeating) is not None:
+            return shot
+        if not self._moved_on:
+            return self.last_shot
+        before, good = self._before_changing()
+        return good or before
 
     def _before_changing(self) -> tuple[Shot | None, Shot | None]:
-        """Der letzte Bezug mit den Bohnen in der Mühle und, falls er zählt, der letzte gute.
+        """Der letzte Bezug mit Bohnen und Mühle von jetzt und, falls er zählt, der letzte gute.
 
         Hat der letzte gestört, führt der Rat dazu weiter als das alte Rezept.
         """
-        shots = self.shots_with(self._current)
+        shots = self.shots_with(self._current, self._grinder)
         last = shots[-1] if shots else None
         if last is None or last.taste not in (None, Taste.GOOD):
             return last, None
-        return last, self.good_shot(self._current)
+        return last, self.good_shot(self._current, self._grinder)
 
     def answer(self, language: str) -> str:
         """Antwort auf eine Rückmeldung zum letzten Bezug."""
         shot = self.last_shot
         if shot is None:
             return self.text(language)
-        other = self._changed_beans and phrases.say(
-            "other_beans", language, beans=self.name(self._beans(shot.beans), language)
+        other = self._moved_on and phrases.say(
+            "other_beans",
+            language,
+            beans=self._said_beans(shot.beans, shot.grinder, language),
         )
         return " ".join(filter(None, (self._dated(language), other, self.text_on(shot, language))))
 
@@ -337,7 +462,7 @@ class Barista:
         """Antwort auf die Frage nach dem letzten Bezug."""
         if self.last_shot is None:
             return phrases.say("no_shot", language)
-        if self._changed_beans:
+        if self._moved_on or self.repeating is not None:
             return self.text(language)
         dated = self._dated(language)
         described = phrases.describe(self.brew(self.last_shot), language, dated=dated is not None)
@@ -366,10 +491,13 @@ class Barista:
                 curve=_thinned(shot.curve()),
                 grind=grind,
                 dose_g=self._entry.options.get(CONF_DOSE),
+                grinder=self._grinder,
+                room=self.room.now,
             )
         )
         self._next_shot += 1
-        self._replace_beans(replace(self.current, grind=grind))
+        self._repeat = None
+        self._keep_grind(grind)
         self._taste, self._strength = None, Strength.NORMAL
         self._make_room()
         self._async_changed()
@@ -385,7 +513,9 @@ class Barista:
         if shot_id is None and self.last_shot is None:
             self._taste, self._strength = taste, strength
         else:
-            index = -1 if shot_id is None else self._index(shot_id)
+            index = len(self.shots) - 1 if shot_id is None else self._index(shot_id)
+            if index == len(self.shots) - 1:
+                self._repeat = None  # Jetzt zählt der Rat zu diesem Bezug.
             # Zu einem älteren Bezug kommt der Rat zu spät, der nächste folgte ihm noch nicht.
             self.shots[index] = replace(
                 self.shots[index], taste=taste, strength=strength, change=None
@@ -403,6 +533,32 @@ class Barista:
         self._async_changed()
 
     @callback
+    def async_update_shot(self, shot_id: int, **changes: Any) -> None:
+        """Bezug speichern, benennen, eine Notiz dazu schreiben oder die Mühle berichtigen."""
+        index = self._index(shot_id)
+        if "name" in changes:
+            changes["name"] = _clean(changes["name"])
+        if "note" in changes:
+            changes["note"] = (changes["note"] or "").strip()[:MAX_NOTE].strip() or None
+        if "grinder" in changes:
+            changes |= {"grinder": self._mill(changes["grinder"]).id, "change": None}
+        self.shots[index] = replace(self.shots[index], **changes)
+        self._async_changed()
+
+    @callback
+    def async_repeat(self, shot_id: int | None) -> None:
+        """Bohnen und Mühle so einstellen wie bei einem Bezug und sein Rezept anzeigen."""
+        if shot_id is not None:
+            shot = self.shot(shot_id)
+            self._leave()
+            self._current = shot.beans
+            if shot.grinder is not None:
+                self._grinder = shot.grinder
+                self._keep_grind(shot.grind)
+        self._repeat = shot_id
+        self._async_changed()
+
+    @callback
     def async_delete_shot(self, shot_id: int) -> None:
         del self.shots[self._index(shot_id)]
         self._async_changed()
@@ -416,16 +572,22 @@ class Barista:
             )
 
     def _make_room(self) -> None:
-        """Die ältesten Bezüge vergessen, aber zu allen Bohnen den letzten und die Vorlage behalten."""
-        if (surplus := len(self.shots) - MAX_SHOTS) <= 0:
+        """Die ältesten Bezüge vergessen. Gespeicherte bleiben und zählen nicht mit.
+
+        Zu allen Bohnen und Mühlen bleiben außerdem der letzte Bezug und die Vorlage.
+        """
+        if (surplus := sum(not shot.saved for shot in self.shots) - MAX_SHOTS) <= 0:
             return
         keep = {
             shot.id
-            for beans in self.beans
-            for shot in (*self.shots_with(beans.id)[-1:], self.good_shot(beans.id))
+            for beans_id, grinder in {(shot.beans, shot.grinder) for shot in self.shots}
+            for shot in (
+                *self.shots_with(beans_id, grinder)[-1:],
+                self.good_shot(beans_id, grinder),
+            )
             if shot is not None
         }
-        old = [shot.id for shot in self.shots if shot.id not in keep][:surplus]
+        old = [s.id for s in self.shots if not s.saved and s.id not in keep][:surplus]
         self.shots = [shot for shot in self.shots if shot.id not in old]
 
     # ------------------------------------------------------------------ Mühle und Bohnen
@@ -434,12 +596,96 @@ class Barista:
     def async_set_grind(self, value: float) -> None:
         """Neue Einstellung der Mühle. Sie gilt ab dem nächsten Bezug."""
         shot = self.last_shot
-        if self.grind is None and shot is not None and not self._changed_beans:
+        if self.grind is None and shot is not None and not self._moved_on:
             # Erste Angabe überhaupt: Damit wurde wohl schon der letzte Bezug gemahlen.
             self.shots[-1] = replace(shot, grind=value)
-        self._grind = value
-        self._replace_beans(replace(self.current, grind=value))
+        self._keep_grind(value)
         self._async_changed()
+
+    def _keep_grind(self, value: float | None) -> None:
+        """So steht die Mühle jetzt, für diese Bohnen und überhaupt."""
+        if value is None:
+            return
+        grinder = self._grinder
+        self._replace_grinder(replace(self.grinder, grind=value))
+        self._replace_beans(
+            replace(self.current, grinds={**self.current.grinds, grinder: value})
+        )
+
+    def _leave(self) -> None:
+        """Vor einem Wechsel festhalten, wie die Mühle steht."""
+        self._replace_grinder(replace(self.grinder, grind=self.grind))
+        self._repeat = None
+
+    @callback
+    def async_new_grinder(
+        self,
+        name: str | None = None,
+        grind_step: float | None = None,
+        finer_is_smaller: bool | None = None,
+    ) -> Grinder:
+        """Weitere Mühle anlegen und benutzen. Heißt schon eine so, ist es die."""
+        name = _clean(name)
+        if name is not None:
+            for grinder in self.grinders:
+                if name.casefold() in self._names(grinder):
+                    self.async_select_grinder(grinder.id)
+                    return self.grinder
+        self._leave()
+        new = Grinder(
+            max(grinder.id for grinder in self.grinders) + 1,
+            name,
+            grind_step=grind_step,
+            finer_is_smaller=finer_is_smaller,
+        )
+        while any(self._names(new) & self._names(other) for other in self.grinders):
+            new = replace(new, id=new.id + 1)  # Jemand hat eine andere „Mühle 2“ genannt.
+        self.grinders.append(new)
+        self._grinder = new.id
+        self._async_changed()
+        return new
+
+    @callback
+    def async_select_grinder(self, grinder_id: int) -> None:
+        """Andere Mühle benutzen. Ihr Mahlgrad für diese Bohnen kommt mit."""
+        chosen = self._mill(grinder_id).id
+        self._leave()
+        self._grinder = chosen
+        self._async_changed()
+
+    @callback
+    def async_update_grinder(self, grinder_id: int, **changes: Any) -> None:
+        """Name, Schrittweite oder Richtung ändern."""
+        grinder = self._mill(grinder_id)
+        if "name" in changes:
+            changes["name"] = _clean(changes["name"])
+        changed = replace(grinder, **changes)
+        for other in self.grinders:
+            if other.id != grinder_id and self._names(other) & self._names(changed):
+                raise NameTaken(self.grinder_name(other, "en"))
+        self._replace_grinder(changed)
+        self._async_changed()
+
+    @callback
+    def async_delete_grinder(self, grinder_id: int) -> None:
+        """Mühle vergessen. Ihre Bezüge bleiben im Verlauf."""
+        self.grinders.remove(self._mill(grinder_id))
+        self.shots = [
+            replace(shot, grinder=None) if shot.grinder == grinder_id else shot
+            for shot in self.shots
+        ]
+        self.beans = [
+            replace(b, grinds={key: v for key, v in b.grinds.items() if key != grinder_id})
+            for b in self.beans
+        ]
+        if not self.grinders:
+            self.grinders = [Grinder(1)]
+        if self._grinder == grinder_id:
+            self._grinder = self.grinders[-1].id
+        self._async_changed()
+
+    def _replace_grinder(self, grinder: Grinder) -> None:
+        self.grinders = [grinder if old.id == grinder.id else old for old in self.grinders]
 
     @callback
     def async_set_roast(self, roast: Roast | None) -> None:
@@ -456,9 +702,9 @@ class Barista:
         if name is not None and (known := self._named(name)) is not None:
             self.async_select_beans(known.id)
             return self.current
+        self._leave()
         unused = self.current.name is None and not self.shots_with(self._current)
         if not unused:
-            self._grind = self.grind  # Die Mühle steht noch so.
             new = Beans(max(beans.id for beans in self.beans) + 1)
             while self._namesake(new) is not None:  # Jemand hat andere „Bohnen 3“ genannt.
                 new = Beans(new.id + 1)
@@ -471,9 +717,13 @@ class Barista:
 
     @callback
     def async_select_beans(self, beans_id: int) -> None:
-        """Bohnen in der Mühle wechseln. Ihre Einstellung der Mühle kommt mit."""
-        self._grind = self.grind
-        self._current = self._beans(beans_id).id
+        """Bohnen in der Mühle wechseln. Mahlgrad und Mühle, die zu ihnen gehören, kommen mit."""
+        chosen = self._beans(beans_id).id
+        self._leave()
+        self._current = chosen
+        mine = [shot.grinder for shot in self.shots_with(chosen) if shot.grinder is not None]
+        if mine:
+            self._grinder = mine[-1]
         self._async_changed()
 
     @callback
@@ -498,9 +748,10 @@ class Barista:
             self._current = self.shots[-1].beans if self.shots else self.beans[-1].id
         self._async_changed()
 
-    def _names(self, beans: Beans) -> set[str]:
-        """So heißen die Bohnen in den beiden Sprachen."""
-        return {self.name(beans, language).casefold() for language in ("en", "de")}
+    def _names(self, item: Beans | Grinder) -> set[str]:
+        """So heißen die Bohnen oder die Mühle in den beiden Sprachen."""
+        name = self.name if isinstance(item, Beans) else self.grinder_name
+        return {name(item, language).casefold() for language in ("en", "de")}
 
     def _named(self, name: str) -> Beans | None:
         """Bohnen, die genau so angezeigt werden."""
@@ -524,8 +775,30 @@ class Barista:
         return lambda: self._listeners.remove(update_callback)
 
     @callback
+    def async_watch_room(self) -> CALLBACK_TYPE:
+        """Raumklima beobachten: Ändert es sich merklich, gehört das in den Rat."""
+        unsub = self.room.async_add_listener(self._on_room)
+        stop = self.room.async_start()
+
+        @callback
+        def stop_watching() -> None:
+            stop()
+            unsub()
+
+        return stop_watching
+
+    @callback
+    def _on_room(self) -> None:
+        if self._room_notice() != self._notice:
+            self.async_update_listeners()
+
+    def _room_notice(self) -> tuple[int, int]:
+        return room_shift(self.room.now, self._basis.room) if self._basis else (0, 0)
+
+    @callback
     def async_options_updated(self) -> None:
         self._fill_in_dose()
+        self.room.async_refresh()
         self._async_changed()
 
     def _fill_in_dose(self) -> None:
@@ -535,6 +808,7 @@ class Barista:
 
     @callback
     def async_update_listeners(self) -> None:
+        self._notice = self._room_notice()
         for update_callback in list(self._listeners):
             update_callback()
 
@@ -547,9 +821,11 @@ class Barista:
 
     def as_dict(self) -> dict[str, Any]:
         return {
-            "beans": [asdict(beans) for beans in self.beans],
+            "beans": [beans.as_dict() for beans in self.beans],
             "current": self._current,
-            "grind": self._grind,
+            "grinders": [asdict(grinder) for grinder in self.grinders],
+            "grinder": self._grinder,
+            "repeat": self._repeat,
             "shots": [shot.as_dict() for shot in self.shots],
             "next_shot": self._next_shot,
         }
@@ -562,9 +838,17 @@ class Barista:
         try:
             beans = [Beans.from_dict(b) for b in data["beans"]]
             shots = [Shot.from_dict(s) for s in data["shots"]]
-            current, grind, next_shot = data["current"], data["grind"], data["next_shot"]
+            current, next_shot = data["current"], data["next_shot"]
+            if "grinders" in data:
+                grinders = [Grinder(**grinder) for grinder in data["grinders"]]
+                grinder, repeat = data["grinder"], data["repeat"]
+            else:  # bis 0.3.1 gab es nur eine Mühle
+                grinders, grinder, repeat = [Grinder(1, grind=data["grind"])], 1, None
             if not {current, *(shot.beans for shot in shots)} <= {b.id for b in beans}:
                 raise ValueError("unbekannte Bohnen")
+            used = {grinder, *(shot.grinder for shot in shots if shot.grinder is not None)}
+            if not used <= {g.id for g in grinders}:
+                raise ValueError("unbekannte Mühle")
         except (KeyError, TypeError, ValueError):
             _LOGGER.warning(
                 "Roxy: Gespeicherte Rückmeldungen passen nicht zu dieser Version, "
@@ -572,8 +856,9 @@ class Barista:
                 exc_info=True,
             )
             return
-        self.beans, self.shots = beans, shots
-        self._current, self._grind, self._next_shot = current, grind, next_shot
+        self.beans, self.shots, self.grinders = beans, shots, grinders
+        self._current, self._grinder, self._repeat = current, grinder, repeat
+        self._next_shot = next_shot
         self._fill_in_dose()
 
     async def async_save(self) -> None:

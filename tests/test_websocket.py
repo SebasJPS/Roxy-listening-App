@@ -118,6 +118,11 @@ async def test_shot_appears(hass: HomeAssistant, roxy: SimpleNamespace, card: Ca
         "flow": 1.6,
         "good_range": {"measure": "pressure", "from": 6.0, "to": 9.0},
         "complete": True,
+        "grinder": 1,
+        "room": {"temp_c": None, "humidity": None},
+        "saved": False,
+        "name": None,
+        "note": None,
     }
 
 
@@ -314,3 +319,64 @@ async def test_release_ends_the_running_timer(
     await card.change("release", on=True)
     await advance(hass, 3600)
     assert hass.states.get(RELEASE).state == "on"
+
+
+async def test_saving_and_repeating(
+    hass: HomeAssistant, roxy: SimpleNamespace, card: Card
+) -> None:
+    await card.change("grind", value=11)
+    await _brew(hass, roxy, card, FITS)
+    barista = await card.change("shot/update", shot=1, saved=True, name="Sonntag", note="langsam")
+    shot = barista["shots"][0]
+    assert (shot["saved"], shot["name"], shot["note"]) == (True, "Sonntag", "langsam")
+    await card.change("grind", value=14)
+    barista = await card.change("shot/repeat", shot=1)
+    assert (barista["repeat"], barista["grind"]) == (1, 11)
+    assert barista["headline"] == "Wiederholen: Mahlgrad 11 · 92 °C · 1:2"
+    assert (await card.change("shot/repeat", shot=None))["repeat"] is None
+
+
+async def test_grinders(hass: HomeAssistant, roxy: SimpleNamespace, card: Card) -> None:
+    assert card.state["barista"]["grinders"] == [
+        {
+            "id": 1, "name": "Mühle 1", "named": False, "grind_step": 1.0,
+            "finer_is_smaller": True, "shots": 0,
+        }
+    ]
+    await _brew(hass, roxy, card, FITS)
+    barista = await card.change(
+        "grinder/add", name="Niche", grind_step=0.5, finer_is_smaller=False
+    )
+    assert (barista["grinder"], barista["grind_step"]) == (2, 0.5)
+    assert barista["grinders"][1] == {
+        "id": 2, "name": "Niche", "named": True, "grind_step": 0.5,
+        "finer_is_smaller": False, "shots": 0,
+    }
+    assert barista["grinders"][0]["shots"] == 1
+    barista = await card.change("shot/update", shot=1, grinder=2)
+    assert barista["shots"][0]["grinder"] == 2
+    barista = await card.change("grinder/update", grinder=1, name="Eureka", grind_step=0.25)
+    assert (barista["grinders"][0]["name"], barista["grinders"][0]["grind_step"]) == ("Eureka", 0.25)
+    entry_id = roxy.entry.entry_id
+    answer = await card.call("grinder/update", entry_id=entry_id, grinder=1, name="niche")
+    assert answer["error"]["code"] == "name_taken"
+    assert (await card.change("grinder/select", grinder=1))["grinder"] == 1
+    barista = await card.change("grinder/delete", grinder=2)
+    assert [g["id"] for g in barista["grinders"]] == [1]
+    assert barista["shots"][0]["grinder"] is None
+    answer = await card.call("grinder/add", entry_id=entry_id, grind_step=0)
+    assert answer["error"]["code"] == "invalid_format"
+
+
+async def test_room(hass: HomeAssistant, roxy: SimpleNamespace, card: Card) -> None:
+    assert card.state["room"] == {"type": "room", "temp_c": None, "humidity": None}
+    hass.states.async_set("sensor.feuchte", "48", {"unit_of_measurement": "%"})
+    hass.config_entries.async_update_entry(roxy.entry, options={"room_humidity": "sensor.feuchte"})
+    await card.sync()
+    assert card.state["room"]["humidity"] == 48
+    await _brew(hass, roxy, card, FITS)
+    assert card.state["barista"]["shots"][0]["room"] == {"temp_c": None, "humidity": 48}
+    hass.states.async_set("sensor.feuchte", "70", {"unit_of_measurement": "%"})
+    await card.sync()
+    assert card.state["room"]["humidity"] == 70
+    assert "Die Luft ist jetzt feuchter" in card.state["barista"]["text"]

@@ -267,5 +267,27 @@ async def test_every_entity_is_translated(
         translation = texts[entity.domain][entity.translation_key]
         assert translation["name"]
         options = (entity.capabilities or {}).get("options")
-        if options and entity.entity_id != BEANS:  # Namen vergibt der Besitzer
+        if options and entity.translation_key not in ("beans", "grinder"):  # Namen vergibt der Besitzer
             assert set(translation["state"]) == set(options), entity.entity_id
+
+
+async def test_choosing_the_grinder(hass: HomeAssistant, roxy: SimpleNamespace) -> None:
+    grinder = "select.roxy_espresso_grinder"
+    assert _state(hass, grinder) == "Grinder 1"
+    await _set_grind(hass, 12)
+    barista = roxy.entry.runtime_data.barista
+    barista.async_new_grinder("Niche")
+    await hass.async_block_till_done()
+    assert _state(hass, grinder) == "Niche"
+    assert hass.states.get(grinder).attributes["options"] == ["Grinder 1", "Niche"]
+    assert _state(hass, GRIND) == STATE_UNKNOWN
+    await _select(hass, grinder, "Grinder 1")
+    assert float(_state(hass, GRIND)) == 12
+
+
+async def test_diagnostics_leave_out_notes(hass: HomeAssistant, roxy: SimpleNamespace) -> None:
+    await _brew(hass, roxy, FITS)
+    roxy.entry.runtime_data.barista.async_update_shot(1, saved=True, note="für Oma")
+    data = await async_get_config_entry_diagnostics(hass, roxy.entry)
+    assert "Oma" not in json.dumps(data, default=str)
+    assert roxy.entry.runtime_data.barista.shots[0].note == "für Oma"

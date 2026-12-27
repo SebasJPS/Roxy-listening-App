@@ -20,6 +20,7 @@ async def async_get_config_entry_diagnostics(
     barista = c.barista.as_dict()
     for shot in barista["shots"]:
         del shot["curve"]  # die letzten Bezüge stehen vollständig in raw_shots
+        del shot["note"]  # persönlich
     return {
         "options": {k: v for k, v in entry.options.items() if k != CONF_SCALE},
         "connected": c.connected,

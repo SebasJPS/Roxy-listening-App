@@ -169,6 +169,11 @@ DRIFT_BAR = 0.8
 DRIFT_FLOW = 1.25
 MAX_MISSES = 4  # nach so vielen Vorschlägen ohne Erfolg liegt es selten noch am Rezept
 TEMP_STEP_C = 2
+# Ab diesem Unterschied kann das Raumklima etwas ausmachen. Genaue Werte kennt niemand, deshalb
+# erklärt es höchstens einen anderen Durchlauf und verändert keinen Vorschlag.
+HUMIDITY_SHIFT = 12  # Prozentpunkte
+ROOM_SHIFT_C = 4.0
+COLD_ROOM_C = 17.0
 MIN_TEMP_C = 1.0  # so weit schwankt die Maschine von Bezug zu Bezug
 MIN_YIELD_G = 1.5
 YIELD_STEP = {Strength.MILD: 0.06, Strength.NORMAL: 0.12, Strength.STRONG: 0.2}
@@ -187,12 +192,36 @@ class Setup:
 
 
 @dataclass(frozen=True)
+class Room:
+    """Raumklima; None, wenn es dafür keinen Sensor gibt."""
+
+    temp_c: float | None = None
+    humidity: float | None = None  # relative Luftfeuchte in Prozent
+
+
+def room_shift(now: Room, then: Room) -> tuple[int, int]:
+    """Ist es merklich feuchter (1) oder trockener (-1) und wärmer (1) oder kälter (-1)?"""
+
+    def shift(a: float | None, b: float | None, enough: float) -> int:
+        if a is None or b is None or abs(a - b) < enough:
+            return 0
+        return 1 if a > b else -1
+
+    return (
+        shift(now.humidity, then.humidity, HUMIDITY_SHIFT),
+        shift(now.temp_c, then.temp_c, ROOM_SHIFT_C),
+    )
+
+
+@dataclass(frozen=True)
 class Brew:
     """Ein Bezug mit den Angaben des Besitzers, so wie ihn die Regeln sehen."""
 
     metrics: ShotMetrics
     setup: Setup
     grind: float | None = None  # Einstellung der Mühle
+    grinder: int | None = 1  # Mühle; None, wenn es sie nicht mehr gibt
+    room: Room = Room()
 
     @property
     def unusable(self) -> Reason | None:
@@ -262,10 +291,11 @@ class Brew:
         return self.metrics.brew_temp_c - self.metrics.target_temp_c
 
     def same_profile(self, other: Brew) -> bool:
-        """Gleiches Profil und gleich viel Kaffee? Nur dann sind die Messwerte vergleichbar."""
+        """Gleiche Mühle, gleiches Profil, gleich viel Kaffee? Nur dann ist es vergleichbar."""
         a, b = self.metrics, other.metrics
         return (
-            abs(self.setup.dose_g - other.setup.dose_g) <= SAME_DOSE_G
+            self.grinder == other.grinder
+            and abs(self.setup.dose_g - other.setup.dose_g) <= SAME_DOSE_G
             and abs(a.pressure_target_bar - b.pressure_target_bar) <= SAME_PROFILE_BAR
             and abs(a.flow_target_ml_s - b.flow_target_ml_s) <= SAME_PROFILE_ML_S
         )
@@ -607,6 +637,12 @@ def _drift(brew: Brew, good: Brew) -> Lever | None:
     if thinner:
         return Lever.FINER
     return Lever.COARSER if thicker else None
+
+
+def humidity_explains(brew: Brew, good: Brew) -> bool:
+    """Passt die Luftfeuchte zum anderen Durchlauf? Feuchtes Pulver bremst nach der Faustregel."""
+    humidity, _ = room_shift(brew.room, good.room)
+    return humidity != 0 and _drift(brew, good) is (Lever.COARSER if humidity > 0 else Lever.FINER)
 
 
 def _change(lever: Lever, brew: Brew, strength: int, history: Sequence[Rating]) -> Change | None:
