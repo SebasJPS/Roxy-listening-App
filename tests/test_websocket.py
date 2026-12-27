@@ -336,6 +336,19 @@ async def test_saving_and_repeating(
     assert (await card.change("shot/repeat", shot=None))["repeat"] is None
 
 
+async def test_correcting_a_shot(
+    hass: HomeAssistant, roxy: SimpleNamespace, card: Card
+) -> None:
+    await _brew(hass, roxy, card, FITS)
+    await card.change("beans/add", name="Kenia")
+    barista = await card.change("shot/update", shot=1, beans=2, grind=12.5)
+    shot = barista["shots"][0]
+    assert (shot["beans"], shot["grind"], shot["saved"]) == (2, 12.5, False)
+    assert (await card.change("shot/update", shot=1, grind=None))["shots"][0]["grind"] is None
+    answer = await card.call("shot/update", entry_id=roxy.entry.entry_id, shot=1, beans=99)
+    assert answer["error"]["code"] == "not_found"
+
+
 async def test_good_shot_of_each_grinder(
     hass: HomeAssistant, roxy: SimpleNamespace, card: Card
 ) -> None:

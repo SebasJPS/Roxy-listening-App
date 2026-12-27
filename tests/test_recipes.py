@@ -236,6 +236,64 @@ def test_shot_can_be_moved_to_another_grinder(barista: Barista) -> None:
         barista.async_update_shot(1, grinder=99)
 
 
+# ---------------------------------------------------------------------- Berichtigen
+
+
+def test_correcting_the_last_shot_corrects_what_is_in_the_grinder(barista: Barista) -> None:
+    """Lief der letzte Bezug schon mit anderen Bohnen, sind sie auch jetzt in der Mühle."""
+    barista.async_new_beans("Kenia")
+    barista.async_new_beans("Brasil")
+    barista.async_set_grind(11)
+    brew(barista, FITS)
+    barista.async_set_grind(10)
+    barista.async_update_shot(1, beans=1)
+    assert (barista.shots[0].beans, barista.shots[0].grind) == (1, 11)
+    assert (barista.current.name, barista.grind) == ("Kenia", 10)  # so steht die Mühle
+    niche = barista.async_new_grinder("Niche")
+    barista.async_select_grinder(1)
+    barista.async_update_shot(1, grinder=niche.id, grind=20)
+    assert (barista.grinder, barista.grind) == (barista.grinders[1], 20)
+    assert barista.shots[0].grind == 20
+
+
+def test_correcting_the_grind_of_the_last_shot(barista: Barista) -> None:
+    barista.async_set_grind(11)
+    brew(barista, FITS)
+    barista.async_update_shot(1, grind=12)
+    assert (barista.shots[0].grind, barista.grind) == (12, 12)
+    barista.async_set_grind(10)
+    barista.async_update_shot(1, grind=13)
+    assert (barista.shots[0].grind, barista.grind) == (13, 10)  # seither verstellt
+    barista.async_update_shot(1, grind=None)
+    assert (barista.shots[0].grind, barista.grind) == (None, 10)
+
+
+def test_correcting_an_earlier_shot_changes_nothing_else(barista: Barista) -> None:
+    barista.async_new_beans("Kenia")
+    barista.async_set_grind(9)
+    brew(barista, FITS)
+    barista.async_new_beans("Brasil")
+    barista.async_set_grind(11)
+    barista.async_update_shot(1, beans=2, grind=10)  # gehört zu den neuen Bohnen
+    assert (barista.shots[0].beans, barista.current.name, barista.grind) == (2, "Brasil", 11)
+    brew(barista, FITS)
+    barista.async_update_shot(1, beans=1)
+    assert (barista.current.name, barista.grind) == ("Brasil", 11)
+    with pytest.raises(KeyError):
+        barista.async_update_shot(1, beans=99)
+
+
+def test_new_beans_leave_saved_shots_alone(barista: Barista) -> None:
+    barista.async_new_beans("Kenia")
+    brew(barista, FITS)
+    barista.async_update_shot(1, saved=True, name="Sonntag")
+    barista.async_new_beans("Brasil")
+    brew(barista, FITS)
+    assert [(shot.beans, shot.saved, shot.name) for shot in barista.shots] == [
+        (1, True, "Sonntag"), (2, False, None),
+    ]
+
+
 # ---------------------------------------------------------------------- Neustart
 
 

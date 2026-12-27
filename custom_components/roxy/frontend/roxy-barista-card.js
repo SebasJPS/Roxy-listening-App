@@ -39,9 +39,14 @@ const TEXTS = {
     grindDown: "Mahlgrad verringern",
     shots: (n) => (n === 1 ? "1 Bezug" : `${n} Bezüge`),
     noShot: "Noch kein Bezug. Sobald die Maschine Kaffee macht, erscheint hier die Kurve.",
+    noShotWith: (beans) => `Noch kein Bezug mit ${beans}. Der nächste erscheint hier.`,
     lastShot: "Letzter Bezug",
+    lastShotWith: "Letzter Bezug mit diesen Bohnen",
     earlierShot: "Früherer Bezug",
-    backToLast: "Zum letzten Bezug",
+    backTo: (beans) => `Zurück zu ${beans}`,
+    misplaced: (when, beans) => `Der letzte Bezug (${when}) ist bei ${beans} eingetragen.`,
+    belongsTo: (beans) => `War schon mit ${beans}`,
+    notRecording: "Solange die Roxy-App benutzt wird, kommen hier keine neuen Bezüge an.",
     incomplete: "Unvollständig, die Verbindung war unterbrochen.",
     time: "Zeit",
     cup: "Tasse",
@@ -71,8 +76,8 @@ const TEXTS = {
     unrated: "Nicht bewertet",
     today: "Heute",
     yesterday: "Gestern",
-    moveShot: "Bohnen dieses Bezugs",
-    moveGrinder: "Mühle dieses Bezugs",
+    beansOfShot: "Bohnen",
+    renames: (n) => `Das ändert auch ${n === 1 ? "den bisherigen Bezug" : `die ${n} bisherigen Bezüge`}. Hast du andere Bohnen in der Mühle?`,
     grinder: "Mühle",
     newGrinder: "Neue Mühle",
     editGrinder: "Mühle bearbeiten",
@@ -83,7 +88,8 @@ const TEXTS = {
     finerLarger: "Größere Zahl ist feiner",
     removeGrinder: (n) => (n === 0 ? "Wirklich löschen?" : "Löschen? Die Bezüge bleiben"),
     saveShot: "Bezug speichern",
-    editShot: "Name und Notiz",
+    editShot: "Bearbeiten",
+    correctShot: "Berichtigen",
     unsaveShot: "Nicht mehr behalten",
     shotName: "Name",
     shotPlaceholder: "zum Beispiel Sonntagsespresso",
@@ -132,9 +138,14 @@ const TEXTS = {
     grindDown: "Decrease grind setting",
     shots: (n) => (n === 1 ? "1 shot" : `${n} shots`),
     noShot: "No shot yet. The curve appears here as soon as the machine makes coffee.",
+    noShotWith: (beans) => `No shot with ${beans} yet. The next one appears here.`,
     lastShot: "Last shot",
+    lastShotWith: "Last shot with these beans",
     earlierShot: "Earlier shot",
-    backToLast: "Back to the last shot",
+    backTo: (beans) => `Back to ${beans}`,
+    misplaced: (when, beans) => `The last shot (${when}) is filed under ${beans}.`,
+    belongsTo: (beans) => `Was already ${beans}`,
+    notRecording: "No new shots arrive here while the Roxy app is in use.",
     incomplete: "Incomplete, the connection was interrupted.",
     time: "Time",
     cup: "Cup",
@@ -164,8 +175,8 @@ const TEXTS = {
     unrated: "Not rated",
     today: "Today",
     yesterday: "Yesterday",
-    moveShot: "Beans of this shot",
-    moveGrinder: "Grinder of this shot",
+    beansOfShot: "Beans",
+    renames: (n) => `This also changes the ${n === 1 ? "earlier shot" : `${n} earlier shots`}. Are there other beans in the grinder?`,
     grinder: "Grinder",
     newGrinder: "New grinder",
     editGrinder: "Edit grinder",
@@ -176,7 +187,8 @@ const TEXTS = {
     finerLarger: "Larger number is finer",
     removeGrinder: (n) => (n === 0 ? "Really delete?" : "Delete? The shots stay"),
     saveShot: "Save shot",
-    editShot: "Name and note",
+    editShot: "Edit",
+    correctShot: "Correct",
     unsaveShot: "No longer keep",
     shotName: "Name",
     shotPlaceholder: "for example Sunday espresso",
@@ -201,6 +213,7 @@ const TASTES = [
 const ROASTS = ["light", "medium", "dark"];
 const HISTORY_ROWS = 8;
 const RETRY_MS = 5000;
+const RECENT_MS = 60 * 60 * 1000; // so lange kann ein Bezug noch bei den falschen Bohnen stehen
 const FINISH_MS = 10000; // so lange bleibt die Live-Kurve stehen, bis der Bezug gewertet ist
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -224,7 +237,7 @@ function el(tag, props = {}, ...children) {
     else if (key === "value") node.value = value;
     else node.setAttribute(key, value === true ? "" : value);
   }
-  node.append(...children.flat().filter((child) => child !== null && child !== undefined && child !== false));
+  node.append(...children.flat(2).filter((child) => child !== null && child !== undefined && child !== false));
   return node;
 }
 
@@ -262,12 +275,13 @@ class RoxyBaristaCard extends HTMLElement {
   constructor() {
     super();
     this._config = {};
-    this._selected = null; // null: immer der neueste Bezug
+    this._selected = null; // null: der letzte Bezug mit den Bohnen in der Mühle
     this._details = new Map(); // Kurve und Rat je Bezug
     this._live = null;
     this._draft = null; // Bohnen, die gerade angelegt oder bearbeitet werden
     this._millDraft = null; // Mühle, die gerade angelegt oder bearbeitet wird
-    this._shotDraft = null; // Name und Notiz eines Bezugs beim Speichern
+    this._shotDraft = null; // Angaben zu einem Bezug beim Speichern oder Berichtigen
+    this._outdated = false; // seit dem Bearbeiten gibt es einen neuen Bezug oder andere Bohnen
     this._confirming = null; // was ein zweiter Klick löscht
     this._filter = "all"; // was der Verlauf zeigt: all, beans oder saved
     this._rows = HISTORY_ROWS;
@@ -386,8 +400,9 @@ class RoxyBaristaCard extends HTMLElement {
       this._barista = this._machine = this._live = this._scale = this._room = null;
       this._render();
     } else if (event.type === "machine") {
-      const brewing = this._machine?.brewing;
+      const { brewing, paused } = this._machine ?? {};
       this._machine = event;
+      if (paused !== event.paused) this._renderSoon();
       if (brewing && !event.brewing) {
         this._finish = setTimeout(() => {
           this._live = null; // gespült, zählt nicht als Bezug
@@ -401,7 +416,8 @@ class RoxyBaristaCard extends HTMLElement {
       this._renderScale();
     } else if (event.type === "room") {
       this._room = event;
-      this._renderSoon();
+      if (this._pressed) this._waiting = true;
+      else this._renderAdvice(); // Alles neu zu bauen, schlösse eine offene Auswahl.
     } else if (event.type === "live") {
       this._takeLive(event);
     } else if (event.type === "barista") {
@@ -412,7 +428,7 @@ class RoxyBaristaCard extends HTMLElement {
   _takeLive(event) {
     if (event.reset || !this._live) {
       clearTimeout(this._finish);
-      this._selected = null;
+      this._follow();
       this._live = { curve: { time_s: [], pressure: [], flow: [], weight: [] } };
     }
     this._live.target = event.target;
@@ -424,12 +440,15 @@ class RoxyBaristaCard extends HTMLElement {
   _takeBarista(event) {
     const newest = this._barista?.shots[0]?.id;
     const other = this._barista && this._barista.entry_id !== event.entry_id;
+    const moved = event.shots[0]?.id > (newest ?? 0) || event.current !== this._barista?.current;
     this._barista = event;
     if (other) {
       this._details.clear();
       this._draft = this._millDraft = this._shotDraft = null;
     }
     if (!event.shots.some((shot) => shot.id === this._shotDraft?.id)) this._shotDraft = null;
+    // Auch ohne Live-Kurve: Vielleicht lief der Bezug, während die Seite im Hintergrund war.
+    if (moved || other) this._follow();
     if (this._live && event.shots[0]?.id !== newest) {
       clearTimeout(this._finish);
       this._live = null;
@@ -438,6 +457,16 @@ class RoxyBaristaCard extends HTMLElement {
     // Jede Änderung kann den Rat ändern, die Kurven bleiben gleich.
     for (const details of this._details.values()) details.stale = true;
     this._renderSoon();
+  }
+
+  /** Zeigen, was gerade dran ist. Was jemand schon eingetippt hat, geht dabei nicht verloren. */
+  _follow() {
+    if (this._shotDraft?.touched) {
+      this._outdated = true;
+      return;
+    }
+    this._shotDraft = null;
+    this._selected = null;
   }
 
   /** Kurve und Rat eines Bezugs; fehlen sie noch, werden sie geholt. */
@@ -485,9 +514,14 @@ class RoxyBaristaCard extends HTMLElement {
 
   // ------------------------------------------------------------------ Hilfen
 
+  /** Der angezeigte Bezug: der ausgewählte, sonst der letzte mit den Bohnen in der Mühle. */
   get _shot() {
-    const shots = this._barista?.shots ?? [];
-    return shots.find((shot) => shot.id === this._selected) ?? shots[0] ?? null;
+    return this._barista?.shots.find((shot) => shot.id === this._selected) ?? this._latest;
+  }
+
+  /** Nie ein Bezug mit anderen Bohnen: Sonst gälte für die neuen, was zu den alten gehört. */
+  get _latest() {
+    return this._barista?.shots.find((shot) => shot.beans === this._barista.current) ?? null;
   }
 
   get _current() {
@@ -802,7 +836,7 @@ class RoxyBaristaCard extends HTMLElement {
         "div",
         { class: "facts" },
         grinders.length > 1
-          ? this._choice("grinder", this._t.grinder, grinders, used, (id) =>
+          ? this._choice("mill", this._t.grinder, grinders, used, (id) =>
               this._do("grinder/select", { grinder: id }), !mayChange)
           : el("span", {}, grinder.named ? `${this._t.grinder} ${grinder.name}` : this._t.grinder),
         mayChange &&
@@ -844,6 +878,7 @@ class RoxyBaristaCard extends HTMLElement {
     return el(
       "select",
       {
+        id: key,
         "aria-label": label,
         title: label,
         "data-key": key,
@@ -955,6 +990,12 @@ class RoxyBaristaCard extends HTMLElement {
           this._renderBeans();
         },
       ),
+      known?.shots > 0 && el(
+        "p",
+        { class: "facts" },
+        `${this._t.renames(known.shots)} `,
+        this._button(this._t.newBeans, () => this._edit({ name: "", roast: null }), { class: "link", key: "other-beans" }),
+      ),
       el(
         "div",
         { class: "actions" },
@@ -989,19 +1030,25 @@ class RoxyBaristaCard extends HTMLElement {
       this._swap("shot");
       return;
     }
-    if (this._live) {
+    if (this._live && !this._shotDraft) {
       this._renderLive();
       return;
     }
     const shot = this._shot;
+    const notes = [this._machine?.paused && el("p", { class: "facts" }, this._t.notRecording), this._misplaced()];
     if (!shot) {
-      this._swap("shot", el("p", { class: "empty" }, this._t.noShot));
+      const any = this._barista.shots.length > 0;
+      this._swap(
+        "shot",
+        ...notes,
+        el("p", { class: "empty" }, any ? this._t.noShotWith(this._current.name) : this._t.noShot),
+      );
       return;
     }
-    const newest = shot.id === this._barista.shots[0].id;
+    const latest = shot === this._latest;
+    const newest = shot === this._barista.shots[0];
     const good = this._reference(shot.beans, shot.grinder, shot.id);
     const facts = [
-      this._beans(shot.beans).name,
       this._grinderName(shot.grinder),
       shot.grind !== null && `${this._t.grind} ${this._number(shot.grind, 2)}`,
       `${this._t.dose} ${this._number(shot.dose)} g`,
@@ -1011,14 +1058,16 @@ class RoxyBaristaCard extends HTMLElement {
     const curve = this._detail(shot)?.curve;
     this._swap(
       "shot",
+      ...notes,
       el(
         "div",
         { class: "title" },
-        el("h3", {}, newest ? this._t.lastShot : this._t.earlierShot),
+        el("h3", {}, newest ? this._t.lastShot : latest ? this._t.lastShotWith : this._t.earlierShot),
         el("span", { class: "when" }, this._when(shot.at)),
-        !newest && this._button(this._t.backToLast, () => this._select(null), { class: "quiet" }),
+        !latest &&
+          this._button(this._t.backTo(this._current.name), () => this._select(null), { class: "quiet", key: "back" }),
       ),
-      el("p", { class: "facts" }, facts.filter(Boolean).join(" · ")),
+      el("p", { class: "facts" }, el("strong", {}, this._beans(shot.beans).name), ` · ${facts.filter(Boolean).join(" · ")}`),
       shot.saved && this._shotDraft?.id !== shot.id && this._savedAs(shot),
       !shot.complete && el("p", { class: "facts" }, this._t.incomplete),
       this._tiles(
@@ -1081,20 +1130,41 @@ class RoxyBaristaCard extends HTMLElement {
     );
   }
 
+  /** Gerade bezogen und erst danach die Bohnen umgestellt? Dann steht der Bezug bei den falschen. */
+  _misplaced() {
+    const { shots, current, may_change: mayChange } = this._barista;
+    const shot = shots[0];
+    if (!mayChange || !shot || shot.saved || shot.beans === current || this._shotDraft) return null;
+    if (Date.now() - new Date(shot.at) > RECENT_MS) return null;
+    return el(
+      "div",
+      { class: "hint" },
+      el("p", {}, this._t.misplaced(this._when(shot.at), this._beans(shot.beans).name)),
+      this._button(
+        this._t.belongsTo(this._current.name),
+        () => this._do("shot/move", { shot: shot.id, beans: current }),
+        { class: "outline", key: "misplaced" },
+      ),
+    );
+  }
+
   _shotActions(shot) {
+    const edit = (keep) => {
+      const { id, beans, grinder, grind } = shot;
+      this._shotDraft = { id, keep, beans, grinder, grind, name: shot.name ?? "", note: shot.note ?? "" };
+      this._selected = id; // Beim Bearbeiten bleibt es dieser, auch wenn er zu anderen Bohnen kommt.
+      this._outdated = false;
+      this._confirming = null;
+      this._renderShot();
+      this._sections.shot.querySelector(keep ? "#shot-name" : "form select, form input")?.focus();
+    };
     return el(
       "div",
       { class: "actions" },
-      this._button(
-        shot.saved ? this._t.editShot : this._t.saveShot,
-        () => {
-          this._shotDraft = { id: shot.id, name: shot.name ?? "", note: shot.note ?? "" };
-          this._confirming = null;
-          this._renderShot();
-          this._sections.shot.querySelector("#shot-name")?.focus();
-        },
-        { class: "outline", key: "shot-save" },
-      ),
+      this._button(shot.saved ? this._t.editShot : this._t.saveShot, () => edit(true), {
+        class: "outline",
+        key: "shot-save",
+      }),
       this._button(
         this._t.repeatShot,
         async () => {
@@ -1104,12 +1174,7 @@ class RoxyBaristaCard extends HTMLElement {
         },
         { class: "outline", key: "shot-repeat" },
       ),
-      this._barista.beans.length > 1 &&
-        this._choice("move", this._t.moveShot, this._barista.beans, shot.beans, (beans) =>
-          this._do("shot/move", { shot: shot.id, beans })),
-      this._barista.grinders.length > 1 &&
-        this._choice("move-grinder", this._t.moveGrinder, this._barista.grinders, shot.grinder, (grinder) =>
-          this._do("shot/update", { shot: shot.id, grinder })),
+      !shot.saved && this._button(this._t.correctShot, () => edit(false), { class: "quiet", key: "shot-correct" }),
       this._deleteButton(`shot-${shot.id}`, this._t.removeShot, this._t.really, () =>
         this._do("shot/delete", { shot: shot.id }),
       ),
@@ -1130,31 +1195,59 @@ class RoxyBaristaCard extends HTMLElement {
     );
   }
 
+  /** Womit der Bezug lief und, wenn er bleiben soll, Name und Notiz. Es gilt erst mit „Speichern“. */
   _shotEditor(shot) {
     const draft = this._shotDraft;
+    const { beans, grinders } = this._barista;
     const close = () => {
       this._shotDraft = null;
-      this._renderShot();
+      if (this._outdated) this._selected = null;
+      this._outdated = false;
+      this._render();
+    };
+    const change = (key, value) => {
+      draft[key] = value;
+      draft.touched = true;
     };
     const save = async (event) => {
       event.preventDefault();
-      if (await this._do("shot/update", { shot: shot.id, saved: true, name: draft.name, note: draft.note })) close();
+      const data = draft.keep ? { saved: true, name: draft.name, note: draft.note } : {};
+      for (const key of ["beans", "grinder", "grind"]) if (draft[key] !== shot[key]) data[key] = draft[key];
+      if (await this._do("shot/update", { shot: shot.id, ...data })) close();
     };
     return el(
       "form",
       { class: "editor", onsubmit: save },
-      el("label", { for: "shot-name" }, this._t.shotName),
+      draft.keep && [
+        el("label", { for: "shot-name" }, this._t.shotName),
+        el("input", {
+          id: "shot-name", type: "text", maxlength: 40, autocomplete: "off", "data-key": "shot-name",
+          placeholder: this._t.shotPlaceholder, value: draft.name,
+          oninput: (event) => change("name", event.target.value),
+        }),
+      ],
+      beans.length > 1 && [
+        el("label", { for: "shot-beans" }, this._t.beansOfShot),
+        this._choice("shot-beans", this._t.beansOfShot, beans, draft.beans, (id) => change("beans", id)),
+      ],
+      grinders.length > 1 && [
+        el("label", { for: "shot-grinder" }, this._t.grinder),
+        this._choice("shot-grinder", this._t.grinder, grinders, draft.grinder, (id) => change("grinder", id)),
+      ],
+      el("label", { for: "shot-grind" }, this._t.grind),
       el("input", {
-        id: "shot-name", type: "text", maxlength: 40, autocomplete: "off", "data-key": "shot-name",
-        placeholder: this._t.shotPlaceholder, value: draft.name,
-        oninput: (event) => (draft.name = event.target.value),
+        id: "shot-grind", type: "number", inputmode: "decimal", min: 0, max: 1000, step: "any",
+        "data-key": "shot-grind", placeholder: "–", value: draft.grind ?? "",
+        oninput: (event) => change("grind", event.target.value === "" ? null : event.target.valueAsNumber),
       }),
-      el("label", { for: "shot-note" }, this._t.note),
-      el("textarea", {
-        id: "shot-note", rows: 2, maxlength: 1000, "data-key": "shot-note",
-        placeholder: this._t.notePlaceholder, value: draft.note,
-        oninput: (event) => (draft.note = event.target.value),
-      }),
+      draft.keep && [
+        el("label", { for: "shot-note" }, this._t.note),
+        el("textarea", {
+          id: "shot-note", rows: 2, maxlength: 1000, "data-key": "shot-note",
+          placeholder: this._t.notePlaceholder, value: draft.note,
+          oninput: (event) => change("note", event.target.value),
+        }),
+      ],
       el(
         "div",
         { class: "actions" },
@@ -1352,6 +1445,8 @@ class RoxyBaristaCard extends HTMLElement {
     this._swap(
       "rate",
       el("h3", {}, this._t.howWasIt),
+      shot !== this._barista.shots[0] &&
+        el("p", { class: "facts" }, `${this._when(shot.at)} · ${this._beans(shot.beans).name}`),
       el(
         "div",
         { class: "chips" },
@@ -1381,7 +1476,7 @@ class RoxyBaristaCard extends HTMLElement {
       this._swap("advice");
       return;
     }
-    const older = shot && shot.id !== this._barista.shots[0].id;
+    const older = shot && shot !== this._latest;
     const repeated = older ? null : this._barista.shots.find(({ id }) => id === this._barista.repeat);
     const { headline, text } = (older ? this._detail(shot) : this._barista) ?? {};
     if (!headline) {
@@ -1407,6 +1502,7 @@ class RoxyBaristaCard extends HTMLElement {
   _select(id) {
     this._selected = id;
     this._shotDraft = null;
+    this._outdated = false;
     this._confirming = null;
     this._render();
     if (this._sections.shot.getBoundingClientRect().top < 0) {
@@ -1462,8 +1558,8 @@ class RoxyBaristaCard extends HTMLElement {
       {},
       this._button(
         String(shot.id),
-        () => this._select(shot.id === this._barista.shots[0].id ? null : shot.id),
-        { class: "row", key: `row-${shot.id}`, "aria-current": shot.id === this._shot.id ? "true" : undefined },
+        () => this._select(shot === this._latest ? null : shot.id),
+        { class: "row", key: `row-${shot.id}`, "aria-current": shot === this._shot ? "true" : undefined },
         el(
           "span",
           { class: "main" },
@@ -1650,6 +1746,11 @@ select option { color: var(--ink); background: var(--surface); }
 .primary { background: var(--accent); color: var(--on-accent); }
 .quiet { color: var(--soft); }
 .outline { border: 1px solid var(--line); }
+.link { color: var(--accent); text-decoration: underline; }
+.hint {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
+  padding: 12px; border: 1px solid var(--line); border-radius: 12px;
+}
 .saved { display: flex; gap: 8px; }
 .saved .icon, .row .icon { fill: var(--warning); }
 .note { white-space: pre-line; overflow-wrap: anywhere; }
