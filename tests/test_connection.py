@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Generator
 from contextlib import contextmanager
+from datetime import timedelta
 import logging
 import time
 from types import SimpleNamespace
@@ -20,6 +21,7 @@ from bleak_retry_connector import (
 )
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 
 from custom_components.roxy.connection import FAILURES, Connection, Status
 from custom_components.roxy.diagnostics import async_get_config_entry_diagnostics
@@ -188,6 +190,113 @@ async def test_values_refused(hass: HomeAssistant, roxy: SimpleNamespace) -> Non
     await _wait_for(hass, "connected")
 
 
+async def test_link_lost_while_subscribing(hass: HomeAssistant, roxy: SimpleNamespace) -> None:
+    """Das ist ein Abbruch. „Werte nicht abrufbar“ würde den Fehler bei der Maschine suchen."""
+
+    async def lose(self: FakeClient, uuid: str, cb: Any) -> None:
+        self.drop()
+        raise BleakError("disconnected")
+
+    async def connect(cls, device, name, disconnected_callback=None, **kw):
+        client = FakeClient()
+        client.disconnected_callback = disconnected_callback
+        return client
+
+    with (
+        _machine(None),
+        patch(f"{COORDINATOR}.establish_connection", side_effect=connect),
+        patch.object(FakeClient, "start_notify", lose),
+    ):
+        roxy.clients[0].drop()
+        assert (await _wait_for(hass, "aborted"))["error"] == "disconnected"
+
+
+async def _interrupt(roxy: SimpleNamespace) -> None:
+    """Verbindung bricht ab und kommt wieder."""
+    count = len(roxy.clients)
+    roxy.clients[-1].drop()
+    async with asyncio.timeout(1):
+        while len(roxy.clients) == count or not roxy.entry.runtime_data.connected:
+            await asyncio.sleep(0.005)
+
+
+@contextmanager
+def _received(rssi: int) -> Generator[None]:
+    """Die Maschine ist mit dieser Stärke zu empfangen."""
+    with (
+        patch(
+            f"{COORDINATOR}.bluetooth.async_last_service_info",
+            lambda *args, **kwargs: SimpleNamespace(
+                time=time.monotonic(), rssi=rssi, source="proxy"
+            ),
+        ),
+        patch(
+            f"{COORDINATOR}.bluetooth.async_scanner_by_source",
+            return_value=SimpleNamespace(name="Küche"),
+        ),
+    ):
+        yield
+
+
+async def test_interruptions_are_counted(hass: HomeAssistant, roxy: SimpleNamespace) -> None:
+    with _received(-88):
+        roxy.clients[0].send("SHOT:10;6;1.6;1.6;92;91;90;92;30.5;12;15000;0;1;0;1")
+        await _interrupt(roxy)
+        shown = hass.states.get(STATUS).attributes
+        assert (shown["interruptions"], shown["signal"], shown["adapter"]) == (1, -88, "Küche")
+        assert shown["text"] is None  # einmal kann passieren
+        await _interrupt(roxy)
+        await _interrupt(roxy)
+    shown = hass.states.get(STATUS).attributes
+    assert shown["interruptions"] == 3
+    assert "3 times" in shown["text"]
+    assert "−88 dBm" in shown["text"]
+
+    seen = (await async_get_config_entry_diagnostics(hass, roxy.entry))["interruptions"]
+    assert [item["brewing"] for item in seen] == [True, False, False]
+    assert (seen[0]["signal"], seen[0]["adapter"]) == (-88, "Küche")
+    assert 0 <= seen[0]["gap_s"] < 1
+
+    with patch(f"{COORDINATOR}.dt_util.utcnow", return_value=dt_util.utcnow() + timedelta(hours=25)):
+        roxy.entry.runtime_data.async_options_updated()
+    shown = hass.states.get(STATUS).attributes
+    assert (shown["interruptions"], shown["text"]) == (0, None)
+
+
+async def test_interruption_lasts_until_the_values_are_back(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    """Ein Versuch, der beim Anmelden wieder abreißt, beendet sie nicht."""
+    original = FakeClient.start_notify
+    failed = []
+
+    async def lose_once(self: FakeClient, uuid: str, cb: Any) -> None:
+        if not failed:
+            failed.append(self)
+            await asyncio.sleep(0.3)
+            self.drop()
+            raise BleakError("disconnected")
+        await original(self, uuid, cb)
+
+    with patch.object(FakeClient, "start_notify", lose_once):
+        await _interrupt(roxy)
+    (seen,) = roxy.entry.runtime_data.interruptions
+    assert failed and seen.gap_s >= 0.3
+
+
+async def test_release_and_switching_off_are_no_interruptions(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    coordinator = roxy.entry.runtime_data
+    coordinator.async_pause()
+    await hass.async_block_till_done()
+    coordinator.async_resume()
+    await _wait_for(hass, "connected")
+    with patch(f"{COORDINATOR}.INTERRUPTION_MAX_S", 0):  # sie war länger weg
+        await _interrupt(roxy)
+    assert hass.states.get(STATUS).attributes["interruptions"] == 0
+
+
 async def test_failure_during_the_release_is_none(
     hass: HomeAssistant, roxy: SimpleNamespace
 ) -> None:
@@ -257,6 +366,21 @@ async def test_diagnostics_tell_the_reason_without_addresses(
 def test_every_problem_is_explained(language: str) -> None:
     for status in FAILURES | {Status.NOT_FOUND, Status.NO_DATA}:
         assert Connection(status).text(language)
+
+
+@pytest.mark.parametrize("language", ["de", "en"])
+def test_frequent_interruptions_are_explained(language: str) -> None:
+    """Ob Funk oder Störung, verrät die Signalstärke."""
+    weak = Connection(Status.CONNECTED, signal=-88).text(language, interruptions=5)
+    strong = Connection(Status.CONNECTED, signal=-60).text(language, interruptions=5)
+    unknown = Connection(Status.CONNECTED).text(language, interruptions=5)
+    assert "5" in weak and "−88 dBm" in weak and "USB" not in weak
+    assert "5" in strong and "−60 dBm" in strong and "USB" in strong
+    assert "5" in unknown and "dBm" not in unknown
+    assert Connection(Status.CONNECTED).text(language, interruptions=2) is None
+    # Ein aktueller Grund ist wichtiger.
+    refused = Connection(Status.REFUSED)
+    assert refused.text(language, interruptions=5) == refused.text(language)
 
 
 def test_weak_signal_is_mentioned() -> None:

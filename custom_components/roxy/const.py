@@ -33,6 +33,8 @@ READY_HYSTERESIS_C = 2.0
 # Temperaturen im Leerlauf höchstens so oft weitergeben (sonst alle 1–2 s ein Datenbankeintrag).
 IDLE_UPDATE_S = 15.0
 RECONNECT_MIN_S = 5.0
+# Nach einem Funkabriss, sobald die Maschine wieder sendet: Im Bezug fehlt sonst ein Stück Kurve.
+RECONNECT_FAST_S = 1.0
 RECONNECT_MAX_S = 60.0
 WAIT_FOR_ADVERTISEMENT_S = 60.0
 ADVERTISEMENT_POLL_S = 1.0
@@ -40,6 +42,9 @@ ADVERTISEMENT_POLL_S = 1.0
 SEEN_RECENTLY_S = 60.0
 # So lange darf die Maschine schweigen, bevor geprüft wird, ob die Verbindung noch besteht.
 SILENCE_S = 30.0
+
+# Ist die Maschine so schnell wieder verbunden, war sie nicht aus: Die Verbindung ist abgerissen.
+INTERRUPTION_MAX_S = 60.0
 
 # So oft wird nachgesehen, ob die Waage an ist: Sie soll verbunden sein, bis die Tasse steht.
 SCALE_POLL_S = 2.0

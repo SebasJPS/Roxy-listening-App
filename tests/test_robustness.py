@@ -274,6 +274,53 @@ async def test_connects_as_soon_as_the_machine_is_back(
                     await asyncio.sleep(0.005)
 
 
+@pytest.mark.parametrize(
+    ("had_data", "seen", "fast"), [(True, 60, True), (True, -60, False), (False, 60, False)]
+)
+async def test_reconnects_at_once_when_the_machine_is_still_there(
+    hass: HomeAssistant, roxy: SimpleNamespace, had_data: bool, seen: float, fast: bool
+) -> None:
+    """Funkabriss im Bezug: Jede Sekunde fehlt in der Kurve. Ist sie aus, hat es keine Eile."""
+    if had_data:
+        roxy.clients[0].send(_temp(91))
+    with patch(f"{COORDINATOR}.RECONNECT_MIN_S", 0.4), _seen(seen):
+        roxy.clients[0].drop()
+        await asyncio.sleep(0.2)
+        assert (len(roxy.clients) == 2) is fast
+        await _wait_for(lambda: len(roxy.clients) == 2)
+
+
+async def test_link_lost_while_subscribing_keeps_the_cache(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    """Der Funk ist schuld, nicht der Cache. Ohne ihn dauert das nächste Verbinden nur länger."""
+    original = FakeClient.start_notify
+    cleared, failed = [], []
+
+    async def lose_once(self: FakeClient, uuid: str, cb: Callable) -> None:
+        if not failed:
+            failed.append(self)
+            self.drop()
+            raise BleakError("disconnected")
+        await original(self, uuid, cb)
+
+    async def clear_cache(self: FakeClient) -> None:
+        cleared.append(self)
+
+    with (
+        patch.object(FakeClient, "start_notify", lose_once),
+        patch.object(FakeClient, "clear_cache", clear_cache),
+    ):
+        await _reconnect_twice(hass, roxy)
+    assert failed and not cleared
+
+
+async def _reconnect_twice(hass: HomeAssistant, roxy: SimpleNamespace) -> None:
+    roxy.clients[0].drop()
+    await _wait_for(lambda: len(roxy.clients) == 3)
+    await _wait_for(lambda: hass.states.get(CONNECTED).state == STATE_ON)
+
+
 async def test_release_for_the_app_stops_a_running_attempt(
     hass: HomeAssistant, roxy: SimpleNamespace
 ) -> None:

@@ -141,7 +141,7 @@ Entitäts-IDs bei deutscher HA-Sprache (bei Englisch entsprechend `pressure`, `w
 | `binary_sensor.roxy_espresso_bezug_lauft` | Pumpe läuft |
 | `binary_sensor.roxy_espresso_bereit` | Heizer hat Zieltemperatur erreicht (Schwelle einstellbar); bleibt während des Bezugs an |
 | `binary_sensor.roxy_espresso_verbunden` | Bluetooth-Verbindung steht (= Maschine an) |
-| `sensor.roxy_espresso_verbindungsstatus` | warum gerade Werte ankommen oder nicht, mit Tipp, Fehlermeldung, Signalstärke und Adapter in den Attributen |
+| `sensor.roxy_espresso_verbindungsstatus` | warum gerade Werte ankommen oder nicht, mit Tipp, Fehlermeldung, Signalstärke, Adapter und Zahl der Abbrüche in den Attributen |
 | `sensor.roxy_espresso_letzter_bezug` | Zeitpunkt des letzten Bezugs, Attribute mit Zusammenfassung und Kurve (`curve.time_s/pressure/flow/weight/temp`), bleibt nach Neustart erhalten |
 | `sensor.roxy_espresso_letzter_bezug_dauer`, `…_gewicht`, `…_max_druck`, `…_bruhtemperatur` | Ergebnis des letzten Bezugs, bleibt nach Neustart erhalten |
 | `sensor.roxy_espresso_bezuge` | Zähler aller Bezüge, die HA mitbekommen hat |
@@ -249,6 +249,10 @@ Für die Kurve und die Bewertung nimmst du die [Karte](#seite-und-karte). Eigene
   | Verbunden, aber keine Werte / Werte nicht abrufbar | Maschine aus- und einschalten, sonst Diagnosedaten herunterladen und den Fehler melden |
   | Fehlgeschlagen | anderer Fehler, siehe Attribut „Fehlermeldung“ |
 
+- **Die Verbindung bricht öfter ab:** Der Sensor „Verbindungsstatus“ zählt im Attribut „Abbrüche in 24 Stunden“ mit. Gezählt wird, was innerhalb einer Minute wieder da ist, seit dem letzten Start der Integration. Ab drei Abbrüchen erscheint auf der Seite „Roxy“ ein Hinweis mit der Signalstärke:
+  - **Schwaches Signal (−80 dBm oder weniger, also zum Beispiel −88):** Die Maschine ist zu weit weg. Stelle einen ESPHome-Bluetooth-Proxy in ihre Nähe.
+  - **Gutes Signal:** Etwas stört den Funk. Setze einen Bluetooth-Stick an ein USB-Verlängerungskabel, weg von USB-3-Anschlüssen und Festplatten.
+  - Wann es passiert ist, wie lange es dauerte und ob gerade ein Bezug lief, steht unter `interruptions` in den Diagnosedaten.
 - **Waage wird nicht gefunden oder verbindet sich nicht:** Waage einschalten und die BOOKOO-App schließen, auch auf anderen Handys. Adapter oder Proxy brauchen neben der Maschine einen freien Verbindungsplatz. Woran es zuletzt lag, steht im Attribut „Fehlermeldung“ von „Waage verbunden“.
 - **Assist versteht „Kaffee zu sauer“ getippt, aber nicht gesprochen:** Die Spracherkennung „Speech-to-Phrase“ kennt nur feste Sätze. Trage die Sätze dort als eigene Befehle ein oder nimm Whisper oder die Home Assistant Cloud.
 - **Der Barista meint einen alten Bezug:** Er kennt nur Bezüge, bei denen HA verbunden war. War die Verbindung für die Roxy-App freigegeben, fehlen sie ihm.
