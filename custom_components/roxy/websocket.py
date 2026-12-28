@@ -179,7 +179,7 @@ class _Feed:
             "paused": coordinator.paused,
             "resume_at": (until := coordinator.paused_until) and until.isoformat(),
             "status": coordinator.connection.status,
-            "hint": coordinator.connection.text(self._language),
+            "hint": coordinator.connection_text(self._language),
             "ready": coordinator.ready,
             "brewing": state.brewing,
             "heater": state.temp_heater and round(state.temp_heater),

@@ -22,7 +22,10 @@ def auto_enable(enable_custom_integrations, mock_bluetooth, hass_storage):
 @pytest.fixture
 async def roxy(hass: HomeAssistant) -> AsyncGenerator[SimpleNamespace]:
     """Eingerichtete Integration, die nach einem Abbruch sofort neu verbindet."""
-    with patch("custom_components.roxy.coordinator.RECONNECT_MIN_S", 0.01):
+    with (
+        patch("custom_components.roxy.coordinator.RECONNECT_MIN_S", 0.01),
+        patch("custom_components.roxy.coordinator.RECONNECT_FAST_S", 0.01),
+    ):
         entry, clients, patches = await setup_integration(hass)
         yield SimpleNamespace(entry=entry, clients=clients)
         if entry.state is ConfigEntryState.LOADED:

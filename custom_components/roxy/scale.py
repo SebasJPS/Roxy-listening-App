@@ -186,7 +186,9 @@ class Scale:
             try:
                 await client.start_notify(WEIGHT_UUID, _on_notify)
             except BleakError:
-                clear_cache = True  # vielleicht veraltet, z. B. nach einem Firmware-Update
+                # Vielleicht veraltet, z. B. nach einem Firmware-Update. Ist die Verbindung weg,
+                # lag es am Funk.
+                clear_cache = client.is_connected
                 raise
             _LOGGER.info("Waage verbunden")
             self.connected = True

@@ -353,7 +353,7 @@ class RoxyAdviceSensor(RoxyBaristaEntity, SensorEntity):
 class RoxyConnectionSensor(RoxyEntity, SensorEntity):
     """Warum gerade Werte ankommen oder nicht: kurz als Zustand, ausführlich in den Attributen."""
 
-    _unrecorded_attributes = frozenset({"text", "error", "signal", "adapter"})
+    _unrecorded_attributes = frozenset({"text", "error", "signal", "adapter", "interruptions"})
 
     @property
     def native_value(self) -> str:
@@ -363,10 +363,11 @@ class RoxyConnectionSensor(RoxyEntity, SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         connection = self.coordinator.connection
         return {
-            "text": connection.text(self.hass.config.language),
+            "text": self.coordinator.connection_text(self.hass.config.language),
             "error": connection.error,
             "signal": connection.signal,
             "adapter": connection.adapter,
+            "interruptions": self.coordinator.recent_interruptions,
         }
 
 

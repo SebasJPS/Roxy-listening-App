@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 import re
 
@@ -12,7 +13,9 @@ from bleak_retry_connector import (
     BleakOutOfConnectionSlotsError,
 )
 
-WEAK_SIGNAL_DBM = -85
+WEAK_SIGNAL_DBM = -80
+# Ab so vielen Abbrüchen in 24 Stunden stimmt etwas nicht. Einzelne sind bei Funk normal.
+MANY_INTERRUPTIONS = 3
 
 _ADDRESS = re.compile(r"(?:[0-9A-F]{2}[:_-]){5}[0-9A-F]{2}", re.IGNORECASE)
 
@@ -73,7 +76,19 @@ _TEXTS = {
             "Die Verbindung ist fehlgeschlagen. Schalte die Maschine aus und wieder ein und starte "
             "Home Assistant neu. Die genaue Fehlermeldung steht beim Sensor „Verbindungsstatus“."
         ),
-        "weak": "Das Signal ist mit {signal} dBm sehr schwach.",
+        "weak": "Das Signal ist mit {signal} dBm schwach.",
+        "interrupted": (
+            "Die Verbindung ist in den letzten 24 Stunden {count}-mal kurz abgebrochen."
+        ),
+        "move": "Ein Bluetooth-Proxy in der Nähe der Maschine hilft am meisten.",
+        "strong": (
+            "Das Signal ist mit {signal} dBm stark genug, wahrscheinlich stört also etwas den Funk."
+        ),
+        "interference": (
+            "Steckt ein Bluetooth-Stick am Home-Assistant-Rechner, setze ihn an ein "
+            "USB-Verlängerungskabel, weg von USB-3-Anschlüssen und Festplatten. Hilft das nicht, "
+            "stelle einen Bluetooth-Proxy in die Nähe der Maschine."
+        ),
     },
     "en": {
         Status.NO_DATA: (
@@ -105,7 +120,19 @@ _TEXTS = {
             "The connection failed. Switch the machine off and on again and restart Home "
             "Assistant. The sensor “Connection status” shows the exact error message."
         ),
-        "weak": "The signal is very weak at {signal} dBm.",
+        "weak": "The signal is weak at {signal} dBm.",
+        "interrupted": (
+            "The connection briefly broke off {count} times in the last 24 hours."
+        ),
+        "move": "A Bluetooth proxy near the machine helps most.",
+        "strong": (
+            "The signal is strong enough at {signal} dBm, so something probably interferes with it."
+        ),
+        "interference": (
+            "If a Bluetooth stick is plugged into the Home Assistant computer, put it on a USB "
+            "extension cable, away from USB 3 ports and drives. If that does not help, place a "
+            "Bluetooth proxy near the machine."
+        ),
     },
 }
 
@@ -119,18 +146,39 @@ class Connection:
     signal: int | None = None  # dBm
     adapter: str | None = None
 
-    def text(self, language: str) -> str | None:
-        """Was los ist und was hilft. None, wenn es nichts zu tun gibt."""
+    def text(self, language: str, interruptions: int = 0) -> str | None:
+        """Was los ist und was hilft. None, wenn es nichts zu tun gibt.
+
+        `interruptions`: So oft ist die Verbindung in den letzten 24 Stunden abgerissen.
+        """
         texts = _TEXTS["de" if language.startswith("de") else "en"]
-        if (text := texts.get(self.status)) is None:
+        weak = self.signal is not None and self.signal <= WEAK_SIGNAL_DBM
+        if self.status is Status.CONNECTED and interruptions >= MANY_INTERRUPTIONS:
+            if weak:
+                parts = ["interrupted", "weak", "move"]
+            elif self.signal is not None:
+                parts = ["interrupted", "strong", "interference"]
+            else:
+                parts = ["interrupted", "interference"]
+        elif self.status in texts:
+            parts = [self.status]
+            if weak and self.status in _DEPENDS_ON_SIGNAL:
+                parts.append("weak")
+        else:
             return None
-        if (
-            self.status in _DEPENDS_ON_SIGNAL
-            and self.signal is not None
-            and self.signal <= WEAK_SIGNAL_DBM
-        ):
-            text += " " + texts["weak"].format(signal=f"−{-self.signal}")
-        return text
+        signal = f"−{abs(self.signal)}" if self.signal is not None else None
+        return " ".join(texts[part].format(count=interruptions, signal=signal) for part in parts)
+
+
+@dataclass(frozen=True)
+class Interruption:
+    """Die Verbindung ist abgerissen und kam gleich wieder."""
+
+    at: datetime
+    gap_s: float
+    brewing: bool
+    signal: int | None  # dBm, beim Neuverbinden
+    adapter: str | None
 
 
 def reason(err: Exception) -> Status:

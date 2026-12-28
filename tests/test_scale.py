@@ -281,6 +281,30 @@ async def test_failure_is_shown_and_retried(hass: HomeAssistant, scale: SimpleNa
     assert hass.states.get(CONNECTED).attributes["error"] is None
 
 
+@pytest.mark.parametrize("lost", [True, False])
+async def test_cache_is_cleared_only_if_it_may_be_stale(
+    hass: HomeAssistant, scale: SimpleNamespace, lost: bool
+) -> None:
+    """Reißt der Funk beim Anmelden ab, ist der Cache in Ordnung."""
+    await _until(_is(hass, CONNECTED, "on"))
+    cleared = []
+
+    async def fail(self: FakeScale, uuid: str, cb: Any) -> None:
+        if lost:
+            self.drop()
+        raise BleakError("fehlgeschlagen")
+
+    async def clear_cache(self: FakeScale) -> None:
+        cleared.append(self)
+
+    with patch.object(FakeScale, "start_notify", fail), patch.object(
+        FakeScale, "clear_cache", clear_cache
+    ):
+        scale.clients[0].drop()
+        await _until(lambda: scale.attempts > 3)
+    assert bool(cleared) is not lost
+
+
 async def test_silence(hass: HomeAssistant, scale: SimpleNamespace) -> None:
     """Die Trennung kam nie an: kein eingefrorener Wert, und neu verbinden, sobald sie sendet."""
     await _until(_is(hass, CONNECTED, "on"))

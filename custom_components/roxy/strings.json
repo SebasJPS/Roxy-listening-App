@@ -228,6 +228,9 @@
           },
           "adapter": {
             "name": "Bluetooth adapter"
+          },
+          "interruptions": {
+            "name": "Interruptions in 24 hours"
           }
         }
       },
