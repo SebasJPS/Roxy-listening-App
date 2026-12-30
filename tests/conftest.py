@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Generator
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
@@ -17,6 +17,13 @@ from .common import setup_integration
 def auto_enable(enable_custom_integrations, mock_bluetooth, hass_storage):
     """Eigene Integration laden, Bluetooth-Start in HA mocken, nichts auf die Platte schreiben."""
     yield
+
+
+@pytest.fixture(autouse=True)
+def close_stale() -> Generator[AsyncMock]:
+    """Räumt unter Linux verwaiste Verbindungen auf: im Test nur mitzählen, für welche Adresse."""
+    with patch("custom_components.roxy.ble.close_stale_connections_by_address") as mock:
+        yield mock
 
 
 @pytest.fixture

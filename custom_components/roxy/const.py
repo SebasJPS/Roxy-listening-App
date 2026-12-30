@@ -40,6 +40,9 @@ WAIT_FOR_ADVERTISEMENT_S = 60.0
 ADVERTISEMENT_POLL_S = 1.0
 # So lange vor einem Versuch muss die Maschine zuletzt gesendet haben, damit sie als „an“ gilt.
 SEEN_RECENTLY_S = 60.0
+# Antwortet der Bluetooth-Dienst so lange nicht, kommt auch nichts mehr. Funk braucht bis zu 30 s.
+SUBSCRIBE_TIMEOUT_S = 35.0
+DISCONNECT_TIMEOUT_S = 20.0
 # So lange darf die Maschine schweigen, bevor geprüft wird, ob die Verbindung noch besteht.
 SILENCE_S = 30.0
 
