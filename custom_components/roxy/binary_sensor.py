@@ -1,4 +1,4 @@
-"""Binärsensoren: verbunden, Bezug läuft, Maschine bereit, Waage verbunden."""
+"""Binärsensoren: verbunden, Bezug läuft, Maschine bereit, Waage verbunden, Anzeige für Displays."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import RoxyConfigEntry
 from .coordinator import RoxyCoordinator
+from .display import DISPLAY, RoxyDisplay
 from .entity import RoxyEntity, RoxyScaleEntity
 
 
@@ -64,6 +65,7 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     async_add_entities(RoxyBinarySensor(coordinator, d) for d in BINARY_SENSORS)
+    async_add_entities([RoxyDisplay(coordinator, DISPLAY)])
     if (scale := coordinator.scale) is not None:
         async_add_entities([RoxyScaleConnected(coordinator, scale, SCALE_CONNECTED)])
 

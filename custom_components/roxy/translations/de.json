@@ -93,6 +93,9 @@
             "name": "Fehlermeldung"
           }
         }
+      },
+      "espresso_display": {
+        "name": "Anzeige"
       }
     },
     "button": {

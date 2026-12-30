@@ -93,6 +93,9 @@
             "name": "Error message"
           }
         }
+      },
+      "espresso_display": {
+        "name": "Display"
       }
     },
     "button": {

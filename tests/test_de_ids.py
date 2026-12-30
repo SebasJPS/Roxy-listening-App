@@ -15,6 +15,7 @@ async def test_german_ids(hass: HomeAssistant) -> None:
                     "binary_sensor.roxy_espresso_bezug_lauft", "event.roxy_espresso_bezug",
                     "switch.roxy_espresso_fur_roxy_app_freigeben", "sensor.roxy_espresso_bezuge",
                     "sensor.roxy_espresso_letzter_bezug_max_druck", "binary_sensor.roxy_espresso_bereit",
+                    "binary_sensor.roxy_espresso_anzeige",
                     "sensor.roxy_espresso_empfehlung", "select.roxy_espresso_geschmack",
                     "select.roxy_espresso_rostung", "number.roxy_espresso_mahlgrad",
                     "button.roxy_espresso_neue_bohnen", "select.roxy_espresso_bohnen",
