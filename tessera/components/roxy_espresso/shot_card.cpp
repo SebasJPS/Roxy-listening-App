@@ -34,14 +34,15 @@ class ShotCard : public tessera::Card {
   void on_state(JsonObjectConst data) override {
     m_.read(data);
     if (m_.brewing()) open_ = false;
-    if (!m_.may_rate) rating_ = false;  // a new shot began, or other beans went in
+    // A refresh can skip the brewing phase. Never transfer an open choice to the next shot.
+    if (rating_id_ != m_.shot_id || !can_rate()) rating_id_ = 0;
     paint();
   }
   void on_theme() override { paint(); }
 
   bool on_back() override {
-    if (!rating_) return false;
-    rating_ = false;
+    if (!rating_id_) return false;
+    rating_id_ = 0;
     paint();
     return true;
   }
@@ -49,19 +50,22 @@ class ShotCard : public tessera::Card {
   void on_tap() override {
     const bool open = open_;
     open_ = false;
-    if (rating_) {
+    if (rating_id_) {
       for (int i = 0; i < TASTE_COUNT; ++i)
         if (hit(tastes_[i])) {
           const bool again = roomy::plain(m_.taste) == TASTES[i];  // the same once more takes it back
-          tessera::wish(controls_.taste, tessera::Wish::OPTION, again ? "unrated" : TASTES[i]);
-          rating_ = false;
+          JsonDocument fields;
+          fields["shot_id"] = rating_id_;
+          fields["taste"] = again ? "unrated" : TASTES[i];
+          tessera::action("roxy.rate_shot", controls_.taste, fields);
+          rating_id_ = 0;
           paint();
           return;
         }
       return;
     }
     if (can_rate() && hit(rate_)) {
-      rating_ = true;
+      rating_id_ = m_.shot_id;
       paint();
     } else if (m_.can_release && hit(release_)) {
       tessera::wish(controls_.release, tessera::Wish::ON_OFF, m_.released ? "off" : "on");
@@ -72,7 +76,7 @@ class ShotCard : public tessera::Card {
   }
 
  private:
-  bool can_rate() const { return m_.may_rate && !m_.taste.empty() && !controls_.taste.empty(); }
+  bool can_rate() const { return m_.shot_id && !m_.taste.empty() && !controls_.taste.empty(); }
 
   static bool hit(const Key &key) {
     lv_obj_t *part = key.part();
@@ -83,8 +87,8 @@ class ShotCard : public tessera::Card {
   }
 
   void paint() {
-    for (auto &key : tastes_) ui::show(key.part(), rating_);
-    if (rating_) {
+    for (auto &key : tastes_) ui::show(key.part(), rating_id_ != 0);
+    if (rating_id_) {
       for (auto *part : {value_, words_, why_, line_, rate_.part(), release_.part()}) ui::show(part, false);
       curves_.show(m_, false);
       choices();
@@ -183,7 +187,8 @@ class ShotCard : public tessera::Card {
   Controls controls_;
   Model m_;
   int w_ = 0, h_ = 0;
-  bool rating_ = false, open_ = false, cut_ = false;
+  uint32_t rating_id_ = 0;
+  bool open_ = false, cut_ = false;
   Curves curves_;
   Key rate_, release_, tastes_[TASTE_COUNT];
   lv_obj_t *value_{}, *words_{}, *why_{}, *line_{};

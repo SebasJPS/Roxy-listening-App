@@ -39,7 +39,7 @@ class RoxyDisplay(RoxyEntity, BinarySensorEntity):
         {
             "phase", "heater", "target", "seconds", "pressure", "weight", "target_weight",
             "temperature", "shot_at", "points", "pressures", "good_pressures", "headline",
-            "advice", "beans", "may_rate",
+            "advice", "beans", "may_rate", "shot_id", "shot_taste",
         }
     )  # fmt: skip
 
@@ -74,6 +74,7 @@ class RoxyDisplay(RoxyEntity, BinarySensorEntity):
         coordinator, language = self.coordinator, self.hass.config.language
         barista, state = coordinator.barista, coordinator.state
         shot = _shown(barista)
+        rateable = shot if not state.brewing and shot is barista.last_shot else None
         return {
             "phase": _phase(coordinator),
             "heater": _whole(state.temp_heater),
@@ -82,8 +83,10 @@ class RoxyDisplay(RoxyEntity, BinarySensorEntity):
             "headline": chunks(_spoken_arrow(barista.headline(language), language)),
             "advice": chunks(_spoken_arrow(barista.text(language), language)),
             "beans": barista.name(barista.current, language),
-            # Das Auswahlfeld „Geschmack“ bewertet immer den letzten Bezug überhaupt.
-            "may_rate": not state.brewing and shot is not None and shot is barista.last_shot,
+            # ID und Geschmack gemeinsam liefern, auch wenn das Auswahlfeld schon weiter ist.
+            "may_rate": rateable is not None,
+            "shot_id": rateable.id if rateable else None,
+            "shot_taste": (rateable.taste or "unrated") if rateable else None,
         }
 
     def _live(self) -> dict[str, Any]:

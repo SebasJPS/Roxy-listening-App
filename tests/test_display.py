@@ -7,7 +7,10 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+import voluptuous as vol
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers.service import async_get_all_descriptions
 
 from custom_components.roxy.display import CHUNK_BYTES, CURVE_POINTS, chunks, resampled
 
@@ -34,6 +37,15 @@ async def _select(hass: HomeAssistant, entity_id: str, option: str) -> None:
     )
 
 
+async def _rate(hass: HomeAssistant, shot_id: int, taste: str) -> None:
+    await hass.services.async_call(
+        "roxy",
+        "rate_shot",
+        {"entity_id": TASTE, "shot_id": shot_id, "taste": taste},
+        blocking=True,
+    )
+
+
 @pytest.fixture(autouse=True)
 def every_packet():
     """Die Tests schicken einen ganzen Bezug in einem Augenblick."""
@@ -47,6 +59,7 @@ async def test_before_the_first_shot(hass: HomeAssistant, roxy: SimpleNamespace)
     assert state.attributes["phase"] == "on"  # verbunden, aber noch keine Temperatur
     assert (state.attributes["pressures"], state.attributes["shot_at"]) == ([], None)
     assert state.attributes["may_rate"] is False
+    assert state.attributes["shot_id"] is state.attributes["shot_taste"] is None
 
 
 async def test_phases(hass: HomeAssistant, roxy: SimpleNamespace) -> None:
@@ -96,17 +109,90 @@ async def test_live_values_and_the_good_shot_behind_them(
     assert set(live["good_pressures"]) == {7}
     assert len(live["pressures"]) < len(live["good_pressures"]) <= live["points"] == CURVE_POINTS
     assert live["may_rate"] is False
+    assert live["shot_id"] is live["shot_taste"] is None
 
 
 async def test_result_after_a_shot(hass: HomeAssistant, roxy: SimpleNamespace) -> None:
     await _brew(hass, roxy, REPLAY)
-    await _select(hass, TASTE, "sour")
+    await _rate(hass, _attributes(hass)["shot_id"], "sour")
     shown = _attributes(hass)
+    assert shown["shot_taste"] == hass.states.get(TASTE).state == "sour"
     assert shown["headline"] == ["Brew ratio 1:1.7 to 1:1.9"]
     assert " ".join(shown["advice"]).startswith("The grind is right: 6.4 bar, 6 to 9 is good.")
     assert len(shown["pressures"]) == shown["points"] == CURVE_POINTS
     assert shown["good_pressures"] == []
     assert (shown["may_rate"], shown["beans"]) == (True, "Beans 1")
+
+
+async def test_delayed_rating_follows_the_displayed_shot(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    """Das Display zeigt noch den ersten Bezug, wenn der zweite schon fertig ist."""
+    await _brew(hass, roxy, pump_run(7))
+    shown = _attributes(hass)
+    assert shown["shot_taste"] == "unrated"
+    await _brew(hass, roxy, pump_run(8))
+    assert _attributes(hass)["shot_id"] != shown["shot_id"]
+    await _rate(hass, shown["shot_id"], "sour")
+    first, second = roxy.entry.runtime_data.barista.shots
+    assert (first.taste, second.taste) == ("sour", None)
+    assert _attributes(hass)["shot_taste"] == hass.states.get(TASTE).state == "unrated"
+
+    await _select(hass, TASTE, "good")
+    await _rate(hass, shown["shot_id"], "unrated")
+    first, second = roxy.entry.runtime_data.barista.shots
+    assert (first.taste, second.taste) == (None, "good")
+
+
+async def test_deleted_shot_never_rates_the_latest(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    await _brew(hass, roxy, pump_run(7))
+    shot_id = _attributes(hass)["shot_id"]
+    await _brew(hass, roxy, pump_run(8))
+    barista = roxy.entry.runtime_data.barista
+    barista.async_delete_shot(shot_id)
+    with pytest.raises(ServiceValidationError):
+        await _rate(hass, shot_id, "sour")
+    assert barista.last_shot.taste is None
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [{}, {"shot_id": None}, {"shot_id": True}, {"shot_id": 1.5}, {"shot_id": 1, "taste": "bad"}],
+)
+async def test_rating_rejects_missing_or_invalid_fields(
+    hass: HomeAssistant, roxy: SimpleNamespace, fields: dict
+) -> None:
+    await _brew(hass, roxy, REPLAY)
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(
+            "roxy", "rate_shot", {"entity_id": TASTE, "taste": "sour", **fields}, blocking=True
+        )
+    assert roxy.entry.runtime_data.barista.last_shot.taste is None
+
+
+async def test_rating_requires_the_taste_entity(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    await _brew(hass, roxy, REPLAY)
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            "roxy",
+            "rate_shot",
+            {"entity_id": "select.roxy_espresso_roast", "shot_id": 1, "taste": "sour"},
+            blocking=True,
+        )
+    assert roxy.entry.runtime_data.barista.last_shot.taste is None
+
+
+async def test_rating_action_offers_the_same_tastes_as_the_select(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    fields = (await async_get_all_descriptions(hass))["roxy"]["rate_shot"]["fields"]
+    assert fields["shot_id"]["required"] and fields["taste"]["required"]
+    options = fields["taste"]["selector"]["select"]["options"]
+    assert options == hass.states.get(TASTE).attributes["options"]
 
 
 async def test_the_reference_is_never_the_shot_itself(
@@ -125,6 +211,7 @@ async def test_other_beans(hass: HomeAssistant, roxy: SimpleNamespace) -> None:
     )
     shown = _attributes(hass)
     assert (shown["beans"], shown["may_rate"]) == ("Beans 2", False)
+    assert shown["shot_id"] is shown["shot_taste"] is None
     assert (shown["pressures"], shown["weight"]) == ([], None)
 
 

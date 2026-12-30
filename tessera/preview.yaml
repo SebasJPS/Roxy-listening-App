@@ -70,14 +70,14 @@ states:
       weight: 38.0
       target_weight: 36.0
       temperature: 92
-      shot_at: "{now-12m}"
+      shot_id: 41
       points: 48
       pressures: [0.0, 0.1, 0.0, 0.0, 0.1, 0.5, 0.7, 1.1, 2.0, 2.9, 3.6, 3.8, 4.0, 4.5, 4.6, 4.7, 4.7, 4.7, 4.7, 4.5, 4.5, 4.4, 4.3, 4.3, 4.2, 4.2, 4.2, 4.2, 4.1, 4.1, 4.1, 4.1, 4.1, 4.0]
       good_pressures: [0.0, 0.1, 0.1, 0.0, 0.0, 0.1, 0.4, 0.7, 1.1, 1.6, 2.1, 3.1, 4.4, 5.3, 5.5, 5.8, 6.1, 6.5, 6.8, 7.0, 7.2, 7.2, 7.2, 7.1, 7.1, 6.9, 6.8, 6.8, 6.7, 6.7, 6.5, 6.5, 6.4, 6.4, 6.4, 6.4, 6.4, 6.2, 6.2, 6.2, 6.3, 6.3, 6.3, 6.3, 6.1, 6.1, 6.1, 6.1]
       headline: ["Grind finer: 12 to 11"]
       advice: ["The pressure was only 4.2 bar, 6 to 9 is good.", "The grind is too coarse. My suggestion: grind", "finer, 11 instead of 12. A finer grind makes", "it stronger and sweeter. Throw away the first", "3 to 5 grams after adjusting the grinder. If", "that does not help: change the temperature", "from 92 to 94 degrees."]
       beans: "Lavazza Oro"
-      may_rate: true
+      shot_taste: "sour_and_watery"
   select.roxy_coarse_taste:
     state: "sour_and_watery"
   switch.roxy_coarse_release:
@@ -93,14 +93,14 @@ states:
       weight: 13.4
       target_weight: 30.5
       temperature: 91
-      shot_at: null
+      shot_id: null
       points: 48
       pressures: [0.0, 0.1, 0.1, 0.0, 0.1, 0.4, 0.9, 1.3, 2.0, 3.1, 4.7, 5.4, 5.7, 6.1, 6.6, 6.9, 7.1, 7.2, 7.2, 7.1, 6.9, 6.9, 6.8, 6.7, 6.6, 6.5, 6.4, 6.4]
       good_pressures: [0.0, 0.1, 0.1, 0.0, 0.1, 0.4, 0.9, 1.4, 2.0, 3.2, 4.7, 5.4, 5.7, 6.1, 6.6, 6.9, 7.1, 7.2, 7.2, 7.1, 6.9, 6.9, 6.8, 6.7, 6.6, 6.5, 6.4, 6.4, 6.4, 6.3, 6.2, 6.2, 6.3, 6.3, 6.3, 6.3, 6.1, 6.1, 6.1]
       headline: ["Keep it like this"]
       advice: ["Great, I will remember this shot as a", "reference."]
       beans: "Lavazza Oro"
-      may_rate: false
+      shot_taste: null
   select.roxy_brewing_taste:
     state: "unrated"
   switch.roxy_brewing_release:
@@ -116,14 +116,14 @@ states:
       weight: 38.0
       target_weight: 36.0
       temperature: 92
-      shot_at: "{now-12m}"
+      shot_id: 41
       points: 48
       pressures: [0.0, 0.1, 0.0, 0.0, 0.1, 0.5, 0.7, 1.1, 2.0, 2.9, 3.6, 3.8, 4.0, 4.5, 4.6, 4.7, 4.7, 4.7, 4.7, 4.5, 4.5, 4.4, 4.3, 4.3, 4.2, 4.2, 4.2, 4.2, 4.1, 4.1, 4.1, 4.1, 4.1, 4.0]
       good_pressures: [0.0, 0.1, 0.1, 0.0, 0.0, 0.1, 0.4, 0.7, 1.1, 1.6, 2.1, 3.1, 4.4, 5.3, 5.5, 5.8, 6.1, 6.5, 6.8, 7.0, 7.2, 7.2, 7.2, 7.1, 7.1, 6.9, 6.8, 6.8, 6.7, 6.7, 6.5, 6.5, 6.4, 6.4, 6.4, 6.4, 6.4, 6.2, 6.2, 6.2, 6.3, 6.3, 6.3, 6.3, 6.1, 6.1, 6.1, 6.1]
       headline: ["Grind finer: 12 to 11"]
       advice: ["The pressure was only 4.2 bar, 6 to 9 is good.", "The grind is too coarse. My suggestion: grind", "finer, 11 instead of 12. A finer grind makes", "it stronger and sweeter. Throw away the first", "3 to 5 grams after adjusting the grinder. If", "that does not help: change the temperature", "from 92 to 94 degrees."]
       beans: "Lavazza Oro"
-      may_rate: true
+      shot_taste: "sour_and_watery"
   select.roxy_heating_taste:
     state: "sour_and_watery"
   switch.roxy_heating_release:
@@ -139,14 +139,14 @@ states:
       weight: 28.7
       target_weight: 30.5
       temperature: 92
-      shot_at: "{now-12m}"
+      shot_id: 42
       points: 48
       pressures: [0.0, 0.1, 0.1, 0.0, 0.0, 0.1, 0.4, 0.7, 1.1, 1.6, 2.1, 3.1, 4.4, 5.3, 5.5, 5.8, 6.1, 6.5, 6.8, 7.0, 7.2, 7.2, 7.2, 7.1, 7.1, 6.9, 6.8, 6.8, 6.7, 6.7, 6.5, 6.5, 6.4, 6.4, 6.4, 6.4, 6.4, 6.2, 6.2, 6.2, 6.3, 6.3, 6.3, 6.3, 6.1, 6.1, 6.1, 6.1]
       good_pressures: [0.0, 0.1, 0.1, 0.0, 0.0, 0.1, 0.4, 0.7, 1.1, 1.6, 2.1, 3.1, 4.4, 5.3, 5.5, 5.8, 6.1, 6.5, 6.8, 7.0, 7.2, 7.2, 7.2, 7.1, 7.1, 6.9, 6.8, 6.8, 6.7, 6.7, 6.5, 6.5, 6.4, 6.4, 6.4, 6.4, 6.4, 6.2, 6.2, 6.2, 6.3, 6.3, 6.3, 6.3, 6.1, 6.1, 6.1, 6.1]
       headline: ["Like your last good shot"]
       advice: ["At 6.4 bar the pressure was the same as in", "your last good shot. If you do not like it,", "say for example “coffee too sour”."]
       beans: "Lavazza Oro"
-      may_rate: true
+      shot_taste: "unrated"
   select.roxy_unrated_taste:
     state: "unrated"
   switch.roxy_unrated_release:
@@ -162,14 +162,14 @@ states:
       weight: 28.7
       target_weight: 30.5
       temperature: 92
-      shot_at: "{now-12m}"
+      shot_id: 43
       points: 48
       pressures: [0.0, 0.1, 0.1, 0.0, 0.0, 0.1, 0.4, 0.7, 1.1, 1.6, 2.1, 3.1, 4.4, 5.3, 5.5, 5.8, 6.1, 6.5, 6.8, 7.0, 7.2, 7.2, 7.2, 7.1, 7.1, 6.9, 6.8, 6.8, 6.7, 6.7, 6.5, 6.5, 6.4, 6.4, 6.4, 6.4, 6.4, 6.2, 6.2, 6.2, 6.3, 6.3, 6.3, 6.3, 6.1, 6.1, 6.1, 6.1]
       good_pressures: []
       headline: ["Brew ratio 1:1.7 to 1:1.9"]
       advice: ["The grind is right: 6.4 bar, 6 to 9 is good.", "My suggestion: change the brew ratio from 1 to", "1.7 to 1 to 1.9, so 34 instead of 31 grams. A", "little more water makes it milder and brings", "out more sweetness. You can do that in the", "Roxy app, first turn on “Release for Roxy", "app”. If that does not help: change the", "temperature from 92 to 94 degrees."]
       beans: "Lavazza Oro"
-      may_rate: true
+      shot_taste: "sour"
   select.roxy_paused_taste:
     state: "sour"
   switch.roxy_paused_release:
@@ -185,14 +185,14 @@ states:
       weight: 28.7
       target_weight: 30.5
       temperature: 92
-      shot_at: "{now-12m}"
+      shot_id: 43
       points: 48
       pressures: [0.0, 0.1, 0.1, 0.0, 0.0, 0.1, 0.4, 0.7, 1.1, 1.6, 2.1, 3.1, 4.4, 5.3, 5.5, 5.8, 6.1, 6.5, 6.8, 7.0, 7.2, 7.2, 7.2, 7.1, 7.1, 6.9, 6.8, 6.8, 6.7, 6.7, 6.5, 6.5, 6.4, 6.4, 6.4, 6.4, 6.4, 6.2, 6.2, 6.2, 6.3, 6.3, 6.3, 6.3, 6.1, 6.1, 6.1, 6.1]
       good_pressures: []
       headline: ["Brew ratio 1:1.7 to 1:1.9"]
       advice: ["The grind is right: 6.4 bar, 6 to 9 is good.", "My suggestion: change the brew ratio from 1 to", "1.7 to 1 to 1.9, so 34 instead of 31 grams. A", "little more water makes it milder and brings", "out more sweetness. You can do that in the", "Roxy app, first turn on “Release for Roxy", "app”. If that does not help: change the", "temperature from 92 to 94 degrees."]
       beans: "Lavazza Oro"
-      may_rate: true
+      shot_taste: "sour"
   select.roxy_off_taste:
     state: "sour"
   switch.roxy_off_release:
@@ -208,14 +208,14 @@ states:
       weight: null
       target_weight: null
       temperature: null
-      shot_at: null
+      shot_id: null
       points: 48
       pressures: []
       good_pressures: []
       headline: []
       advice: []
       beans: "Beans 1"
-      may_rate: false
+      shot_taste: null
   select.roxy_first_taste:
     state: "unrated"
   switch.roxy_first_release:

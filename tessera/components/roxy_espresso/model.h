@@ -20,9 +20,9 @@ struct Model {
   bool answers = false;    // and the integration is there
   Phase phase = Phase::UNKNOWN;
   float heater = NAN, target = NAN, seconds = NAN, pressure = NAN, weight = NAN, goal = NAN, temperature = NAN;
-  uint32_t at = 0;
+  uint32_t shot_id = 0;
   int points = 0;
-  bool curve = false, reference = false, may_rate = false, can_release = false, released = false;
+  bool curve = false, reference = false, can_release = false, released = false;
   float now[MOST], good[MOST];
   tessera::Text headline, advice, beans, taste, wait;
 
@@ -36,15 +36,14 @@ struct Model {
     seconds = a["seconds"] | NAN, pressure = a["pressure"] | NAN;
     weight = a["weight"] | NAN, goal = a["target_weight"] | NAN;
     temperature = a["temperature"] | NAN;
-    at = a["shot_at"] | 0u;
-    may_rate = a["may_rate"] | false;
+    shot_id = a["shot_id"] | 0u;
+    taste = tessera::Text(a["shot_taste"] | "");
     points = std::clamp(a["points"] | 0, 0, MOST);
     curve = line(a["pressures"], now);
     reference = line(a["good_pressures"], good);
     headline = joined(a["headline"]);
     advice = joined(a["advice"]);
     beans = tessera::Text(a["beans"] | "");
-    taste = tessera::Text(entities["taste"]["state"] | "");
     const char *release = entities["release"]["state"] | "";
     released = !strcmp(release, "on");
     can_release = released || !strcmp(release, "off");

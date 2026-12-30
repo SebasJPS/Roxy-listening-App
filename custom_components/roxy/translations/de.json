@@ -261,7 +261,29 @@
       }
     }
   },
+  "services": {
+    "rate_shot": {
+      "name": "Bezug bewerten",
+      "description": "Wähle das Auswahlfeld „Geschmack“ der Maschine. Die Bewertung gilt nur für die angegebene Bezugs-ID.",
+      "fields": {
+        "shot_id": {
+          "name": "Bezugs-ID",
+          "description": "Der Wert von „shot_id“ in der Anzeige beim Bewerten."
+        },
+        "taste": {
+          "name": "Geschmack",
+          "description": "Mit „unrated“ nimmst du die Bewertung zurück."
+        }
+      }
+    }
+  },
   "exceptions": {
+    "not_taste": {
+      "message": "Wähle zum Bewerten das Auswahlfeld „Geschmack“ der Roxy."
+    },
+    "unknown_shot": {
+      "message": "Dieser Bezug ist nicht mehr im Verlauf der Maschine."
+    },
     "no_connectable_adapter": {
       "message": "Kein verbindungsfähiger Bluetooth-Adapter oder Proxy verfügbar."
     },

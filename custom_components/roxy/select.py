@@ -5,15 +5,22 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import voluptuous as vol
+
 from homeassistant.components.select import SelectEntity, SelectEntityDescription
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import entity_platform
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import RoxyConfigEntry
 from .advice import Roast, Taste
 from .barista import Barista
+from .const import DOMAIN
 from .entity import RoxyBaristaEntity
+
+TASTE_OPTIONS = ["unrated", *(taste.value for taste in Taste)]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -28,7 +35,7 @@ SELECTS: tuple[RoxySelectDescription, ...] = (
     RoxySelectDescription(
         key="taste",
         translation_key="taste",
-        options=["unrated", *(taste.value for taste in Taste)],
+        options=TASTE_OPTIONS,
         value_fn=lambda barista: barista.taste,
         set_fn=lambda barista, option: barista.async_rate(option and Taste(option)),
     ),
@@ -54,6 +61,11 @@ async def async_setup_entry(
     entry: RoxyConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
+    entity_platform.async_get_current_platform().async_register_entity_service(
+        "rate_shot",
+        {vol.Required("shot_id"): _shot_id, vol.Required("taste"): vol.In(TASTE_OPTIONS)},
+        _async_rate_shot,
+    )
     async_add_entities(
         [
             *(RoxySelect(entry.runtime_data, d) for d in SELECTS),
@@ -61,6 +73,29 @@ async def async_setup_entry(
             RoxyGrinderSelect(entry.runtime_data, GRINDER),
         ]
     )
+
+
+def _shot_id(value: object) -> int:
+    """Keine Rundung auf eine andere ID und kein True als Bezug 1."""
+    if type(value) is not int or value < 1:
+        raise vol.Invalid("Expected a positive shot ID")
+    return value
+
+
+@callback
+def _async_rate_shot(entity: RoxyBaristaEntity, call: ServiceCall) -> None:
+    """Wie auf dem Dashboard gelten die Rechte des Geschmacksfelds und die ID der Tasse."""
+    if entity.entity_description.key != "taste":
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_taste")
+    taste = call.data["taste"]
+    try:
+        entity.coordinator.barista.async_rate(
+            None if taste == "unrated" else Taste(taste), shot_id=call.data["shot_id"]
+        )
+    except KeyError as err:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="unknown_shot"
+        ) from err
 
 
 class RoxySelect(RoxyBaristaEntity, SelectEntity):

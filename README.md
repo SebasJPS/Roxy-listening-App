@@ -131,6 +131,8 @@ Hast du einen Touchscreen mit [Tessera](https://github.com/MaxGramser/homeassist
 
 Zum Bewerten und Freigeben muss der Schirm Aktionen in Home Assistant ausführen dürfen.
 
+Die Bewertung gilt für den angezeigten Bezug, auch wenn der nächste Espresso schon fertig ist. Wechselt die Anzeige während der Auswahl zum nächsten Bezug, schließt sich die Auswahl. Ein zweiter Tipp auf denselben Geschmack nimmt die Bewertung zurück.
+
 ## Was du bekommst
 
 Entitäts-IDs bei deutscher HA-Sprache (bei Englisch entsprechend `pressure`, `weight` …):
@@ -288,7 +290,7 @@ So entsteht ein Rat: `protocol.py` liest die Nachrichten, `analysis.py` macht da
 
 Die Karte liegt als einfaches JavaScript ohne Bibliotheken und ohne Build in `frontend/roxy-barista-card.js`. `dashboard.py` liefert sie aus und legt die Seite in der Seitenleiste an, `websocket.py` versorgt sie mit Daten. `connection.py` ordnet ein, warum eine Verbindung scheitert. `bookoo.py` liest die Nachrichten der Waage, `scale.py` hält ihre Verbindung.
 
-Das Tessera-Plugin in `tessera/` zeichnet nur. Was es zeigt, stellt `display.py` in einer Entität zusammen. Prüfen und ansehen lässt es sich mit den Werkzeugen aus [tessera-plugins](https://github.com/MaxGramser/tessera-plugins): `python3 tools/preview.py <Pfad>/tessera`.
+Das Tessera-Plugin in `tessera/` bekommt die Bezugsdaten aus `display.py`. Zum Bewerten ruft es `roxy.rate_shot` für das Auswahlfeld „Geschmack“ auf und übergibt die angezeigte `shot_id` und den Geschmack als `taste`. Mit `python3 tools/preview.py <Pfad>/tessera` aus [tessera-plugins](https://github.com/MaxGramser/tessera-plugins) kannst du das Plugin prüfen und ansehen.
 
 ## Unterstützen
 

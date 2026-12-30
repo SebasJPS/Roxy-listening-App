@@ -1,5 +1,5 @@
 # Roxy Espresso: the shot while it runs, what to change for the next one, and a key to say how it tasted. The data comes
-# from the Home Assistant integration in ../custom_components/roxy; this plugin only draws it.
+# from the Home Assistant integration in ../custom_components/roxy. Ratings go back with the displayed shot ID.
 id: roxy_espresso
 version: 0.1.0
 api: "0.39"
@@ -14,7 +14,7 @@ boards: any
 flash_kb: 24
 
 permissions:
-  home_assistant_actions: [select.select_option, switch.turn_on, switch.turn_off]
+  home_assistant_actions: [roxy.rate_shot, switch.turn_on, switch.turn_off]
 
 tiles:
   - id: shot
@@ -40,14 +40,14 @@ tiles:
           - weight
           - target_weight
           - temperature
-          - shot_at
+          - shot_id
           - points
           - pressures
           - good_pressures
           - headline
           - advice
           - beans
-          - may_rate
+          - shot_taste
         label: opt_display
         hint: opt_display_hint
       - { id: taste, kind: entity, domains: [select], matches: [taste], label: opt_taste, hint: opt_taste_hint }
