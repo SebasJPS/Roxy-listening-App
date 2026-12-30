@@ -1,0 +1,224 @@
+# What tools/preview.py of the Tessera plugins shows. The attributes are real ones: the integration made them from the
+# recorded shot in ../tests/roxy_replay.txt; for the coarse shot its curve is scaled.
+tiles:
+  - tile: shot
+    name: "Roxy"
+    options:
+      display: binary_sensor.roxy_coarse_display
+      taste: select.roxy_coarse_taste
+      release: switch.roxy_coarse_release
+  - tile: shot
+    name: "Espresso"
+    options:
+      display: binary_sensor.roxy_brewing_display
+      taste: select.roxy_brewing_taste
+      release: switch.roxy_brewing_release
+  - tile: shot
+    name: "Heating"
+    options:
+      display: binary_sensor.roxy_heating_display
+      taste: select.roxy_heating_taste
+      release: switch.roxy_heating_release
+    sizes: [1x1, 2x1, 2x2, full]
+  - tile: shot
+    name: "Unrated"
+    options:
+      display: binary_sensor.roxy_unrated_display
+      taste: select.roxy_unrated_taste
+      release: switch.roxy_unrated_release
+    sizes: [1x1, 2x2, full]
+    then: [[0.75, 0.93], [0.5, 0.28]]
+  - tile: shot
+    name: "Paused"
+    options:
+      display: binary_sensor.roxy_paused_display
+      taste: select.roxy_paused_taste
+      release: switch.roxy_paused_release
+    sizes: [1x1, 2x1, 2x2]
+    then: [[0.2, 0.9]]
+  - tile: shot
+    name: "Off"
+    options:
+      display: binary_sensor.roxy_off_display
+      taste: select.roxy_off_taste
+      release: switch.roxy_off_release
+    sizes: [1x1, 2x2]
+  - tile: shot
+    name: "First"
+    options:
+      display: binary_sensor.roxy_first_display
+      taste: select.roxy_first_taste
+      release: switch.roxy_first_release
+    sizes: [1x1, 2x2]
+  - tile: shot
+    name: Nothing chosen
+    sizes: [1x1, 2x2]
+  - tile: shot
+    name: Gone
+    options: { display: binary_sensor.roxy_gone_display }
+    sizes: [1x1, 2x2]
+
+states:
+  binary_sensor.roxy_coarse_display:
+    state: "off"
+    attributes:
+      phase: "ready"
+      heater: 91
+      target: 92
+      seconds: 17.4
+      pressure: 4.2
+      weight: 38.0
+      target_weight: 36.0
+      temperature: 92
+      shot_id: 41
+      points: 48
+      pressures: [0.0, 0.1, 0.0, 0.0, 0.1, 0.5, 0.7, 1.1, 2.0, 2.9, 3.6, 3.8, 4.0, 4.5, 4.6, 4.7, 4.7, 4.7, 4.7, 4.5, 4.5, 4.4, 4.3, 4.3, 4.2, 4.2, 4.2, 4.2, 4.1, 4.1, 4.1, 4.1, 4.1, 4.0]
+      good_pressures: [0.0, 0.1, 0.1, 0.0, 0.0, 0.1, 0.4, 0.7, 1.1, 1.6, 2.1, 3.1, 4.4, 5.3, 5.5, 5.8, 6.1, 6.5, 6.8, 7.0, 7.2, 7.2, 7.2, 7.1, 7.1, 6.9, 6.8, 6.8, 6.7, 6.7, 6.5, 6.5, 6.4, 6.4, 6.4, 6.4, 6.4, 6.2, 6.2, 6.2, 6.3, 6.3, 6.3, 6.3, 6.1, 6.1, 6.1, 6.1]
+      headline: ["Grind finer: 12 to 11"]
+      advice: ["The pressure was only 4.2 bar, 6 to 9 is good.", "The grind is too coarse. My suggestion: grind", "finer, 11 instead of 12. A finer grind makes", "it stronger and sweeter. Throw away the first", "3 to 5 grams after adjusting the grinder. If", "that does not help: change the temperature", "from 92 to 94 degrees."]
+      beans: "Lavazza Oro"
+      shot_taste: "sour_and_watery"
+  select.roxy_coarse_taste:
+    state: "sour_and_watery"
+  switch.roxy_coarse_release:
+    state: "off"
+  binary_sensor.roxy_brewing_display:
+    state: "on"
+    attributes:
+      phase: "brewing"
+      heater: 90
+      target: 92
+      seconds: 17.2
+      pressure: 6.4
+      weight: 13.4
+      target_weight: 30.5
+      temperature: 91
+      shot_id: null
+      points: 48
+      pressures: [0.0, 0.1, 0.1, 0.0, 0.1, 0.4, 0.9, 1.3, 2.0, 3.1, 4.7, 5.4, 5.7, 6.1, 6.6, 6.9, 7.1, 7.2, 7.2, 7.1, 6.9, 6.9, 6.8, 6.7, 6.6, 6.5, 6.4, 6.4]
+      good_pressures: [0.0, 0.1, 0.1, 0.0, 0.1, 0.4, 0.9, 1.4, 2.0, 3.2, 4.7, 5.4, 5.7, 6.1, 6.6, 6.9, 7.1, 7.2, 7.2, 7.1, 6.9, 6.9, 6.8, 6.7, 6.6, 6.5, 6.4, 6.4, 6.4, 6.3, 6.2, 6.2, 6.3, 6.3, 6.3, 6.3, 6.1, 6.1, 6.1]
+      headline: ["Keep it like this"]
+      advice: ["Great, I will remember this shot as a", "reference."]
+      beans: "Lavazza Oro"
+      shot_taste: null
+  select.roxy_brewing_taste:
+    state: "unrated"
+  switch.roxy_brewing_release:
+    state: "off"
+  binary_sensor.roxy_heating_display:
+    state: "off"
+    attributes:
+      phase: "heating"
+      heater: 61
+      target: 93
+      seconds: 17.4
+      pressure: 4.2
+      weight: 38.0
+      target_weight: 36.0
+      temperature: 92
+      shot_id: 41
+      points: 48
+      pressures: [0.0, 0.1, 0.0, 0.0, 0.1, 0.5, 0.7, 1.1, 2.0, 2.9, 3.6, 3.8, 4.0, 4.5, 4.6, 4.7, 4.7, 4.7, 4.7, 4.5, 4.5, 4.4, 4.3, 4.3, 4.2, 4.2, 4.2, 4.2, 4.1, 4.1, 4.1, 4.1, 4.1, 4.0]
+      good_pressures: [0.0, 0.1, 0.1, 0.0, 0.0, 0.1, 0.4, 0.7, 1.1, 1.6, 2.1, 3.1, 4.4, 5.3, 5.5, 5.8, 6.1, 6.5, 6.8, 7.0, 7.2, 7.2, 7.2, 7.1, 7.1, 6.9, 6.8, 6.8, 6.7, 6.7, 6.5, 6.5, 6.4, 6.4, 6.4, 6.4, 6.4, 6.2, 6.2, 6.2, 6.3, 6.3, 6.3, 6.3, 6.1, 6.1, 6.1, 6.1]
+      headline: ["Grind finer: 12 to 11"]
+      advice: ["The pressure was only 4.2 bar, 6 to 9 is good.", "The grind is too coarse. My suggestion: grind", "finer, 11 instead of 12. A finer grind makes", "it stronger and sweeter. Throw away the first", "3 to 5 grams after adjusting the grinder. If", "that does not help: change the temperature", "from 92 to 94 degrees."]
+      beans: "Lavazza Oro"
+      shot_taste: "sour_and_watery"
+  select.roxy_heating_taste:
+    state: "sour_and_watery"
+  switch.roxy_heating_release:
+    state: "off"
+  binary_sensor.roxy_unrated_display:
+    state: "off"
+    attributes:
+      phase: "ready"
+      heater: 92
+      target: 92
+      seconds: 24.9
+      pressure: 6.4
+      weight: 28.7
+      target_weight: 30.5
+      temperature: 92
+      shot_id: 42
+      points: 48
+      pressures: [0.0, 0.1, 0.1, 0.0, 0.0, 0.1, 0.4, 0.7, 1.1, 1.6, 2.1, 3.1, 4.4, 5.3, 5.5, 5.8, 6.1, 6.5, 6.8, 7.0, 7.2, 7.2, 7.2, 7.1, 7.1, 6.9, 6.8, 6.8, 6.7, 6.7, 6.5, 6.5, 6.4, 6.4, 6.4, 6.4, 6.4, 6.2, 6.2, 6.2, 6.3, 6.3, 6.3, 6.3, 6.1, 6.1, 6.1, 6.1]
+      good_pressures: [0.0, 0.1, 0.1, 0.0, 0.0, 0.1, 0.4, 0.7, 1.1, 1.6, 2.1, 3.1, 4.4, 5.3, 5.5, 5.8, 6.1, 6.5, 6.8, 7.0, 7.2, 7.2, 7.2, 7.1, 7.1, 6.9, 6.8, 6.8, 6.7, 6.7, 6.5, 6.5, 6.4, 6.4, 6.4, 6.4, 6.4, 6.2, 6.2, 6.2, 6.3, 6.3, 6.3, 6.3, 6.1, 6.1, 6.1, 6.1]
+      headline: ["Like your last good shot"]
+      advice: ["At 6.4 bar the pressure was the same as in", "your last good shot. If you do not like it,", "say for example “coffee too sour”."]
+      beans: "Lavazza Oro"
+      shot_taste: "unrated"
+  select.roxy_unrated_taste:
+    state: "unrated"
+  switch.roxy_unrated_release:
+    state: "off"
+  binary_sensor.roxy_paused_display:
+    state: "off"
+    attributes:
+      phase: "paused"
+      heater: null
+      target: null
+      seconds: 24.9
+      pressure: 6.4
+      weight: 28.7
+      target_weight: 30.5
+      temperature: 92
+      shot_id: 43
+      points: 48
+      pressures: [0.0, 0.1, 0.1, 0.0, 0.0, 0.1, 0.4, 0.7, 1.1, 1.6, 2.1, 3.1, 4.4, 5.3, 5.5, 5.8, 6.1, 6.5, 6.8, 7.0, 7.2, 7.2, 7.2, 7.1, 7.1, 6.9, 6.8, 6.8, 6.7, 6.7, 6.5, 6.5, 6.4, 6.4, 6.4, 6.4, 6.4, 6.2, 6.2, 6.2, 6.3, 6.3, 6.3, 6.3, 6.1, 6.1, 6.1, 6.1]
+      good_pressures: []
+      headline: ["Brew ratio 1:1.7 to 1:1.9"]
+      advice: ["The grind is right: 6.4 bar, 6 to 9 is good.", "My suggestion: change the brew ratio from 1 to", "1.7 to 1 to 1.9, so 34 instead of 31 grams. A", "little more water makes it milder and brings", "out more sweetness. You can do that in the", "Roxy app, first turn on “Release for Roxy", "app”. If that does not help: change the", "temperature from 92 to 94 degrees."]
+      beans: "Lavazza Oro"
+      shot_taste: "sour"
+  select.roxy_paused_taste:
+    state: "sour"
+  switch.roxy_paused_release:
+    state: "on"
+  binary_sensor.roxy_off_display:
+    state: "off"
+    attributes:
+      phase: "off"
+      heater: null
+      target: null
+      seconds: 24.9
+      pressure: 6.4
+      weight: 28.7
+      target_weight: 30.5
+      temperature: 92
+      shot_id: 43
+      points: 48
+      pressures: [0.0, 0.1, 0.1, 0.0, 0.0, 0.1, 0.4, 0.7, 1.1, 1.6, 2.1, 3.1, 4.4, 5.3, 5.5, 5.8, 6.1, 6.5, 6.8, 7.0, 7.2, 7.2, 7.2, 7.1, 7.1, 6.9, 6.8, 6.8, 6.7, 6.7, 6.5, 6.5, 6.4, 6.4, 6.4, 6.4, 6.4, 6.2, 6.2, 6.2, 6.3, 6.3, 6.3, 6.3, 6.1, 6.1, 6.1, 6.1]
+      good_pressures: []
+      headline: ["Brew ratio 1:1.7 to 1:1.9"]
+      advice: ["The grind is right: 6.4 bar, 6 to 9 is good.", "My suggestion: change the brew ratio from 1 to", "1.7 to 1 to 1.9, so 34 instead of 31 grams. A", "little more water makes it milder and brings", "out more sweetness. You can do that in the", "Roxy app, first turn on “Release for Roxy", "app”. If that does not help: change the", "temperature from 92 to 94 degrees."]
+      beans: "Lavazza Oro"
+      shot_taste: "sour"
+  select.roxy_off_taste:
+    state: "sour"
+  switch.roxy_off_release:
+    state: "off"
+  binary_sensor.roxy_first_display:
+    state: "off"
+    attributes:
+      phase: "heating"
+      heater: 58
+      target: 93
+      seconds: null
+      pressure: null
+      weight: null
+      target_weight: null
+      temperature: null
+      shot_id: null
+      points: 48
+      pressures: []
+      good_pressures: []
+      headline: []
+      advice: []
+      beans: "Beans 1"
+      shot_taste: null
+  select.roxy_first_taste:
+    state: "unrated"
+  switch.roxy_first_release:
+    state: "off"
+  binary_sensor.roxy_gone_display:
+    state: "unavailable"

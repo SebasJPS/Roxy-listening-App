@@ -1,0 +1,57 @@
+# Roxy Espresso: the shot while it runs, what to change for the next one, and a key to say how it tasted. The data comes
+# from the Home Assistant integration in ../custom_components/roxy. Ratings go back with the displayed shot ID.
+id: roxy_espresso
+version: 0.1.0
+api: "0.39"
+icon: coffee-maker
+maintainer: SebasJPS
+license: MIT
+stage: beta
+topics: [home]
+requires:
+  esphome: 2026.6.2
+boards: any
+flash_kb: 24
+
+permissions:
+  home_assistant_actions: [roxy.rate_shot, switch.turn_on, switch.turn_off]
+
+tiles:
+  - id: shot
+    name: tile_name
+    icon: coffee-maker
+    sizes: { min: 1x1, max: 4x4, full: true }
+    memory: 1400
+    example: tile_example
+    # Choosing the Roxy once fills in all three.
+    from_device: true
+    options:
+      # A binary sensor on purpose: the app sends a tile of plain sensors at most every five seconds, too slow for a shot.
+      - id: display
+        kind: entity
+        domains: [binary_sensor]
+        matches: [espresso_display]
+        attributes:
+          - phase
+          - heater
+          - target
+          - seconds
+          - pressure
+          - weight
+          - target_weight
+          - temperature
+          - shot_id
+          - points
+          - pressures
+          - good_pressures
+          - headline
+          - advice
+          - beans
+          - shot_taste
+        label: opt_display
+        hint: opt_display_hint
+      - { id: taste, kind: entity, domains: [select], matches: [taste], label: opt_taste, hint: opt_taste_hint }
+      - { id: release, kind: entity, domains: [switch], matches: [app_pause], label: opt_release, hint: opt_release_hint }
+
+cards:
+  - { id: shot, name: card_name }

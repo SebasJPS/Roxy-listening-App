@@ -1,0 +1,30 @@
+rate_shot:
+  target:
+    entity:
+      integration: roxy
+      domain: select
+  fields:
+    shot_id:
+      required: true
+      selector:
+        number:
+          min: 1
+          step: 1
+          mode: box
+    taste:
+      required: true
+      selector:
+        select:
+          options:
+            - unrated
+            - good
+            - sour
+            - bitter
+            - burnt
+            - sour_and_bitter
+            - sour_and_watery
+            - watery
+            - strong
+            - dry
+            - salty
+            - flat

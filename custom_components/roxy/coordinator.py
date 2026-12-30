@@ -26,7 +26,7 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
 from .barista import Barista
-from .ble import CONNECTION_ERRORS, async_disconnect
+from .ble import CONNECTION_ERRORS, async_close_stale, async_disconnect
 from .connection import FAILURES, Connection, Interruption, Status, describe, reason
 from .const import (
     ADVERTISEMENT_POLL_S,
@@ -49,6 +49,7 @@ from .const import (
     SEEN_RECENTLY_S,
     SHOT_UUID,
     SILENCE_S,
+    SUBSCRIBE_TIMEOUT_S,
     TEMP_UUID,
     WAIT_FOR_ADVERTISEMENT_S,
 )
@@ -367,6 +368,7 @@ class RoxyCoordinator:
         return info is not None and info.time > start
 
     async def _async_run(self) -> None:
+        await async_close_stale(self.address)
         backoff = RECONNECT_MIN_S
         while not self._stopping:
             if self.paused:
@@ -382,7 +384,7 @@ class RoxyCoordinator:
                     async with asyncio.timeout(WAIT_FOR_ADVERTISEMENT_S):
                         await self._advertised.wait()
                 except TimeoutError:
-                    pass
+                    await async_close_stale(self.address)  # Oder hält Linux sie noch fest?
                 continue
 
             start = time.monotonic()
@@ -414,8 +416,9 @@ class RoxyCoordinator:
             await asyncio.sleep(ADVERTISEMENT_POLL_S)
 
     async def _async_session(self, device: BLEDevice) -> None:
-        def _on_disconnect(_client: BleakClientWithServiceCache) -> None:
-            self._session_end.set()
+        def _on_disconnect(ended: BleakClientWithServiceCache) -> None:
+            if self._client in (None, ended):  # nicht die Meldung über eine frühere Verbindung
+                self._session_end.set()
 
         def _on_notify(_sender: object, data: bytearray) -> None:
             if self._client is client:  # Beim Trennen kommen noch Nachzügler.
@@ -454,8 +457,12 @@ class RoxyCoordinator:
             if self._stopping or self.paused or not client.is_connected:
                 return
             try:
-                await client.start_notify(SHOT_UUID, _on_notify)
-                await client.start_notify(TEMP_UUID, _on_notify)
+                async with asyncio.timeout(SUBSCRIBE_TIMEOUT_S):
+                    await client.start_notify(SHOT_UUID, _on_notify)
+                    await client.start_notify(TEMP_UUID, _on_notify)
+            except TimeoutError:
+                self._reached = False  # keine Antwort, also auch keine Ablehnung
+                raise
             except BleakError as err:
                 if not client.is_connected:  # der Funk, nicht die Maschine
                     self._reached = False
@@ -471,7 +478,7 @@ class RoxyCoordinator:
             # Eigene Task: Das Entladen darf das Trennen nicht abbrechen, HA wartet darauf.
             await asyncio.shield(
                 self.entry.async_create_task(
-                    self.hass, async_disconnect(client, clear_cache), "roxy disconnect"
+                    self.hass, async_disconnect(client, self.address, clear_cache), "roxy disconnect"
                 )
             )
             _LOGGER.info("Roxy getrennt")

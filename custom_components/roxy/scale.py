@@ -17,7 +17,7 @@ from homeassistant.components import bluetooth
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 
-from .ble import CONNECTION_ERRORS, async_disconnect
+from .ble import CONNECTION_ERRORS, async_close_stale, async_disconnect
 from .bookoo import WEIGHT_UUID, Reading, parse
 from .connection import describe
 from .const import (
@@ -27,6 +27,7 @@ from .const import (
     SCALE_SILENCE_S,
     SCALE_UPDATE_S,
     SEEN_RECENTLY_S,
+    SUBSCRIBE_TIMEOUT_S,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -119,6 +120,7 @@ class Scale:
         )
 
     async def _async_run(self) -> None:
+        await async_close_stale(self.address)
         backoff = RECONNECT_MIN_S
         while True:
             await self._resume.wait()
@@ -150,8 +152,9 @@ class Scale:
                 self._tried_at = time.monotonic()
 
     async def _async_session(self, device: BLEDevice) -> None:
-        def _on_disconnect(_client: BleakClientWithServiceCache) -> None:
-            self._session_end.set()
+        def _on_disconnect(ended: BleakClientWithServiceCache) -> None:
+            if self._client in (None, ended):  # nicht die Meldung über eine frühere Verbindung
+                self._session_end.set()
 
         def _on_notify(_sender: object, data: bytearray) -> None:
             if self._client is client:  # Beim Trennen kommen noch Nachzügler.
@@ -184,7 +187,8 @@ class Scale:
             if not self._resume.is_set() or not client.is_connected:
                 return
             try:
-                await client.start_notify(WEIGHT_UUID, _on_notify)
+                async with asyncio.timeout(SUBSCRIBE_TIMEOUT_S):
+                    await client.start_notify(WEIGHT_UUID, _on_notify)
             except BleakError:
                 # Vielleicht veraltet, z. B. nach einem Firmware-Update. Ist die Verbindung weg,
                 # lag es am Funk.
@@ -203,7 +207,7 @@ class Scale:
             # Eigene Task: Das Entladen darf das Trennen nicht abbrechen, HA wartet darauf.
             await asyncio.shield(
                 self.entry.async_create_task(
-                    self.hass, async_disconnect(client, clear_cache), "roxy scale disconnect"
+                    self.hass, async_disconnect(client, self.address, clear_cache), "roxy scale disconnect"
                 )
             )
             _LOGGER.info("Waage getrennt")

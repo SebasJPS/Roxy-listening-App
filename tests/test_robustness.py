@@ -7,7 +7,7 @@ from collections.abc import Callable
 import time
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from bleak.exc import BleakError
 import pytest
@@ -18,7 +18,7 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.roxy.diagnostics import async_get_config_entry_diagnostics
 
-from .common import REPLAY, FakeClient, advance, async_capture_events, pump_run
+from .common import ADDRESS, REPLAY, FakeClient, advance, async_capture_events, pump_run
 
 COORDINATOR = "custom_components.roxy.coordinator"
 BREWING = "binary_sensor.roxy_espresso_brewing"
@@ -288,6 +288,90 @@ async def test_reconnects_at_once_when_the_machine_is_still_there(
         await asyncio.sleep(0.2)
         assert (len(roxy.clients) == 2) is fast
         await _wait_for(lambda: len(roxy.clients) == 2)
+
+
+async def test_subscription_without_an_answer_is_given_up(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    """Der Bluetooth-Dienst antwortet nie: Ohne Frist käme die Maschine bis zum Neustart nicht wieder."""
+    original = FakeClient.start_notify
+    stuck = []
+
+    async def hang_once(self: FakeClient, uuid: str, cb: Callable) -> None:
+        if not stuck:
+            stuck.append(self)
+            await asyncio.Event().wait()
+        await original(self, uuid, cb)
+
+    with (
+        patch(f"{COORDINATOR}.SUBSCRIBE_TIMEOUT_S", 0.02),
+        patch.object(FakeClient, "start_notify", hang_once),
+    ):
+        await _reconnect_twice(hass, roxy)
+    assert stuck[0].released
+
+
+async def test_disconnect_without_an_answer_is_given_up(
+    hass: HomeAssistant, roxy: SimpleNamespace, close_stale: AsyncMock
+) -> None:
+    async def hang() -> None:
+        await asyncio.Event().wait()
+
+    close_stale.reset_mock()
+    roxy.clients[0].disconnect = hang
+    with patch("custom_components.roxy.ble.DISCONNECT_TIMEOUT_S", 0.02):
+        await _reconnect(hass, roxy)
+    close_stale.assert_awaited_once_with(ADDRESS)
+
+
+async def test_failed_disconnect_does_not_keep_the_machine(
+    hass: HomeAssistant, roxy: SimpleNamespace, close_stale: AsyncMock
+) -> None:
+    """Linux hielte die Verbindung sonst weiter, und die Roxy-App fände die Maschine nicht."""
+
+    async def broken() -> None:
+        raise BleakError("fehlgeschlagen")
+
+    close_stale.reset_mock()
+    roxy.clients[0].disconnect = broken
+    roxy.entry.runtime_data.async_pause()
+    await _wait_for(lambda: close_stale.await_count == 1)
+    close_stale.assert_awaited_once_with(ADDRESS)
+
+
+async def test_leftover_connection_is_closed_at_the_start(
+    hass: HomeAssistant, roxy: SimpleNamespace, close_stale: AsyncMock
+) -> None:
+    """Nach einem Absturz von HA hält Linux die Maschine noch. Verbunden bietet sie sich nicht an."""
+    close_stale.assert_awaited_once_with(ADDRESS)
+    close_stale.reset_mock()
+    close_stale.side_effect = BleakError("kein Bluetooth-Dienst")  # darf nichts aufhalten
+    assert await hass.config_entries.async_reload(roxy.entry.entry_id)
+    await _wait_for(lambda: hass.states.get(CONNECTED).state == STATE_ON)
+    close_stale.assert_awaited_once_with(ADDRESS)
+
+
+async def test_leftover_connection_is_closed_while_not_found(
+    hass: HomeAssistant, roxy: SimpleNamespace, close_stale: AsyncMock
+) -> None:
+    close_stale.reset_mock()
+    with (
+        patch(f"{COORDINATOR}.WAIT_FOR_ADVERTISEMENT_S", 0.02),
+        patch(f"{COORDINATOR}.bluetooth.async_ble_device_from_address", return_value=None),
+    ):
+        roxy.clients[0].drop()
+        await _wait_for(lambda: close_stale.await_count >= 2)
+    await _wait_for(lambda: len(roxy.clients) == 2)
+
+
+async def test_late_report_of_the_old_connection_does_not_end_the_new_one(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    await _reconnect(hass, roxy)
+    roxy.clients[0].disconnected_callback(roxy.clients[0])
+    await asyncio.sleep(0.1)
+    assert len(roxy.clients) == 2
+    assert hass.states.get(CONNECTED).state == STATE_ON
 
 
 async def test_link_lost_while_subscribing_keeps_the_cache(

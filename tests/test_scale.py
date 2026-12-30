@@ -253,6 +253,32 @@ async def test_the_machine_does_not_depend_on_the_scale(
     assert hass.states.get("sensor.roxy_espresso_heater_temperature").state == "91.34"
 
 
+async def test_subscription_without_an_answer_is_given_up(
+    hass: HomeAssistant, scale: SimpleNamespace, close_stale: AsyncMock
+) -> None:
+    await _until(_is(hass, CONNECTED, "on"))
+    close_stale.assert_any_await(SCALE_ADDRESS)
+    original = FakeScale.start_notify
+    stuck = []
+
+    async def hang_once(self: FakeScale, uuid: str, cb: Callable) -> None:
+        if not stuck:
+            stuck.append(self)
+            await asyncio.Event().wait()
+        await original(self, uuid, cb)
+
+    with (
+        patch(f"{SCALE}.SUBSCRIBE_TIMEOUT_S", 0.02),
+        patch.object(FakeScale, "start_notify", hang_once),
+    ):
+        scale.clients[0].drop()
+        await _until(lambda: len(scale.clients) == 3)
+        await _until(_is(hass, CONNECTED, "on"))
+    scale.clients[1].disconnected_callback(scale.clients[1])  # verspätet
+    await asyncio.sleep(0.05)
+    assert len(scale.clients) == 3
+
+
 async def test_off_and_on_again(hass: HomeAssistant, scale: SimpleNamespace) -> None:
     await _until(_is(hass, CONNECTED, "on"))
     scale.clients[0].show(28.7)

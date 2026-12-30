@@ -93,6 +93,9 @@
             "name": "Error message"
           }
         }
+      },
+      "espresso_display": {
+        "name": "Display"
       }
     },
     "button": {
@@ -258,7 +261,29 @@
       }
     }
   },
+  "services": {
+    "rate_shot": {
+      "name": "Rate a shot",
+      "description": "Choose the machine’s Taste entity. The rating applies only to the specified shot ID.",
+      "fields": {
+        "shot_id": {
+          "name": "Shot ID",
+          "description": "The shot_id shown by the Display entity when rating the shot."
+        },
+        "taste": {
+          "name": "Taste",
+          "description": "Choose “unrated” to remove the rating."
+        }
+      }
+    }
+  },
   "exceptions": {
+    "not_taste": {
+      "message": "Select the Roxy’s Taste entity to rate a shot."
+    },
+    "unknown_shot": {
+      "message": "This shot is no longer in the machine’s history."
+    },
     "no_connectable_adapter": {
       "message": "No Bluetooth adapter or proxy that can connect is available."
     },

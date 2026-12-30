@@ -122,6 +122,17 @@ Eine Ressource musst du dafür nicht eintragen. Fehlt die Karte direkt nach der 
 - Er kennt nur die Messwerte und deine Angaben. Wasser und ob das Kaffeemehl gleichmäßig verteilt war, sieht er nicht.
 - **Mit Sprachmodell:** Nutzt du in Assist einen KI-Agenten, bekommt er den Barista von selbst als Werkzeug, sobald er Home Assistant steuern darf (nicht bei HA 2026.8 und 2026.9). Die Sätze oben beantwortet weiterhin Home Assistant selbst. Freiere Fragen gehen samt dem Rat an den Anbieter des Sprachmodells.
 
+### Tessera-Bildschirm
+
+Hast du einen Touchscreen mit [Tessera](https://github.com/MaxGramser/homeassistant_espscreen), bringt das Plugin im Ordner [`tessera/`](tessera) deine Roxy darauf. Die Kachel zeigt während des Bezugs Gewicht und Druckkurve, sonst den Rat für den nächsten. Ein Tipp öffnet den ausführlichen Rat, dort bewertest du den Bezug und gibst die Maschine für die Roxy-App frei.
+
+1. In der Tessera-App unter *Plugins* über **Add with a link** hinzufügen: `https://github.com/SebasJPS/Roxy-listening-App/tree/main/tessera`
+2. Die Kachel **Roxy Espresso** auf einem Schirm platzieren und mit *Fill from a device* deine Roxy wählen.
+
+Zum Bewerten und Freigeben muss der Schirm Aktionen in Home Assistant ausführen dürfen.
+
+Die Bewertung gilt für den angezeigten Bezug, auch wenn der nächste Espresso schon fertig ist. Wechselt die Anzeige während der Auswahl zum nächsten Bezug, schließt sich die Auswahl. Ein zweiter Tipp auf denselben Geschmack nimmt die Bewertung zurück.
+
 ## Was du bekommst
 
 Entitäts-IDs bei deutscher HA-Sprache (bei Englisch entsprechend `pressure`, `weight` …):
@@ -148,6 +159,7 @@ Entitäts-IDs bei deutscher HA-Sprache (bei Englisch entsprechend `pressure`, `w
 | `event.roxy_espresso_bezug` | Ereignis `shot_finished` nach jedem Bezug, für Automationen |
 | `sensor.roxy_espresso_waage_gewicht`, `…_waage_fluss`, `…_waage_timer`, `…_waage_akku` | Anzeige der Waage (g, g/s, s, %), höchstens zweimal pro Sekunde; nur mit ausgewählter [Waage](#waage-von-bookoo) |
 | `binary_sensor.roxy_espresso_waage_verbunden` | Waage ist an und verbunden; klappt das Verbinden nicht, steht der Grund im Attribut `error` |
+| `binary_sensor.roxy_espresso_anzeige` | alles für einen [Tessera-Bildschirm](#tessera-bildschirm) in den Attributen (Phase, Werte, Kurve, Rat); an, solange ein Bezug läuft. Der Verlauf speichert die Attribute nicht |
 | `switch.roxy_espresso_fur_roxy_app_freigeben` | trennt HA von Maschine und Waage, damit sich die Roxy-App verbinden kann; bleibt an, bis du ihn ausschaltest oder die eingestellte Freigabedauer endet (auch als Schalter auf der Seite „Roxy“) |
 
 **Die IDs gelten, wenn du im Einrichtungsdialog weder Bereich noch eigenen Namen vergibst.** Setze den Bereich danach auf der Geräteseite, dann bleiben sie gleich. Sonst steht er in der ID, z. B. `sensor.kuche_roxy_espresso_druck`. Deine IDs findest du unter *Einstellungen → Geräte & Dienste → Entitäten*.
@@ -277,6 +289,8 @@ Die Tests spielen einen aufgezeichneten Bezug (`tests/roxy_replay.txt`, 24,9 s /
 So entsteht ein Rat: `protocol.py` liest die Nachrichten, `analysis.py` macht daraus Kennzahlen, `advice.py` wählt nach festen Regeln einen Vorschlag, `phrases.py` formuliert ihn. Diese vier kommen ohne Home Assistant aus. `barista.py` merkt sich Bohnen, Bezüge und Rückmeldungen, `voice.py` versteht die Sätze, `intent.py` und `llm.py` sind der Zugang für Sprachmodelle.
 
 Die Karte liegt als einfaches JavaScript ohne Bibliotheken und ohne Build in `frontend/roxy-barista-card.js`. `dashboard.py` liefert sie aus und legt die Seite in der Seitenleiste an, `websocket.py` versorgt sie mit Daten. `connection.py` ordnet ein, warum eine Verbindung scheitert. `bookoo.py` liest die Nachrichten der Waage, `scale.py` hält ihre Verbindung.
+
+Das Tessera-Plugin in `tessera/` bekommt die Bezugsdaten aus `display.py`. Zum Bewerten ruft es `roxy.rate_shot` für das Auswahlfeld „Geschmack“ auf und übergibt die angezeigte `shot_id` und den Geschmack als `taste`. Mit `python3 tools/preview.py <Pfad>/tessera` aus [tessera-plugins](https://github.com/MaxGramser/tessera-plugins) kannst du das Plugin prüfen und ansehen.
 
 ## Unterstützen
 
