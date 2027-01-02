@@ -22,7 +22,22 @@ const TEXTS = {
     scale: "Waage",
     battery: "Akku",
     notReady: "Die Roxy ist in Home Assistant gerade nicht bereit.",
-    beans: "Bohnen in der Mühle",
+    beans: "Bohnen",
+    profile: "Brühprofil",
+    newProfile: "Neues Profil",
+    editProfile: "Profil bearbeiten",
+    profilePlaceholder: "z. B. Espresso oder Café Crème",
+    profileDose: "Siebgewicht in g",
+    prepared: "Vorgewählt",
+    prepare: "Bohne oder Profil antippen",
+    assign: "Welche Bohnen und welches Profil waren das?",
+    confirm: "Bestätigen",
+    pending: "Offen",
+    thisProfile: "Dieses Profil",
+    retryScale: "Keine Messwerte. Roxy versucht, die Waage neu zu verbinden.",
+    saving: "Speichert …",
+    retrySave: "Speichern fehlgeschlagen. Bitte erneut versuchen.",
+    finishEdit: "Bitte zuerst die Bearbeitung abschließen.",
     newBeans: "Neue Bohnen",
     editBeans: "Bohnen bearbeiten",
     name: "Name",
@@ -41,7 +56,7 @@ const TEXTS = {
     noShot: "Noch kein Bezug. Sobald die Maschine Kaffee macht, erscheint hier die Kurve.",
     noShotWith: (beans) => `Noch kein Bezug mit ${beans}. Der nächste erscheint hier.`,
     lastShot: "Letzter Bezug",
-    lastShotWith: "Letzter Bezug mit diesen Bohnen",
+    lastShotWith: "Letzter Bezug mit dieser Auswahl",
     earlierShot: "Früherer Bezug",
     backTo: (beans) => `Zurück zu ${beans}`,
     misplaced: (when, beans) => `Der letzte Bezug (${when}) ist bei ${beans} eingetragen.`,
@@ -52,6 +67,7 @@ const TEXTS = {
     cup: "Tasse",
     ratio: "Verhältnis",
     pressure: "Druck",
+    brewTemp: "Brühtemperatur",
     flow: "Fluss",
     dose: "Sieb",
     template: "Vorlage",
@@ -121,7 +137,22 @@ const TEXTS = {
     scale: "Scale",
     battery: "Battery",
     notReady: "The Roxy is not ready in Home Assistant right now.",
-    beans: "Beans in the grinder",
+    beans: "Beans",
+    profile: "Brew profile",
+    newProfile: "New profile",
+    editProfile: "Edit profile",
+    profilePlaceholder: "e.g. Espresso or Café Crème",
+    profileDose: "Dose in g",
+    prepared: "Selected",
+    prepare: "Tap to select for the next shot",
+    assign: "Which beans and profile did you use?",
+    confirm: "Confirm",
+    pending: "Pending",
+    thisProfile: "This profile",
+    retryScale: "No readings. Roxy is trying to reconnect the scale.",
+    saving: "Saving …",
+    retrySave: "Save failed. Please try again.",
+    finishEdit: "Please finish editing this shot first.",
     newBeans: "New beans",
     editBeans: "Edit beans",
     name: "Name",
@@ -140,7 +171,7 @@ const TEXTS = {
     noShot: "No shot yet. The curve appears here as soon as the machine makes coffee.",
     noShotWith: (beans) => `No shot with ${beans} yet. The next one appears here.`,
     lastShot: "Last shot",
-    lastShotWith: "Last shot with these beans",
+    lastShotWith: "Last shot with this selection",
     earlierShot: "Earlier shot",
     backTo: (beans) => `Back to ${beans}`,
     misplaced: (when, beans) => `The last shot (${when}) is filed under ${beans}.`,
@@ -151,6 +182,7 @@ const TEXTS = {
     cup: "Cup",
     ratio: "Ratio",
     pressure: "Pressure",
+    brewTemp: "Brew temperature",
     flow: "Flow",
     dose: "Dose",
     template: "Reference",
@@ -262,6 +294,16 @@ function scaleFor(max, candidates) {
   return { top: wide, step: wide / 2 };
 }
 
+/** Auch der Anstieg um wenige Grad soll auf der Temperaturskala erkennbar sein. */
+function temperatureScale(curve, reference) {
+  const values = [...curve.temp, ...curve.temp_target, ...(reference?.temp ?? [])];
+  const low = Math.min(...values) - 0.5;
+  const high = Math.max(...values) + 0.5;
+  const step = [1, 2, 5, 10, 20, 50].find((s) => (high - low) / s <= 4) ?? Math.ceil((high - low) / 4);
+  const bottom = Math.floor(low / step) * step;
+  return { bottom, top: Math.max(bottom + 2 * step, Math.ceil(high / step) * step), step };
+}
+
 /** Index des Messpunkts, der dem Zeitpunkt am nächsten liegt. */
 function nearest(times, t) {
   let best = 0;
@@ -279,11 +321,12 @@ class RoxyBaristaCard extends HTMLElement {
     this._details = new Map(); // Kurve und Rat je Bezug
     this._live = null;
     this._draft = null; // Bohnen, die gerade angelegt oder bearbeitet werden
+    this._profileDraft = null;
     this._millDraft = null; // Mühle, die gerade angelegt oder bearbeitet wird
     this._shotDraft = null; // Angaben zu einem Bezug beim Speichern oder Berichtigen
     this._outdated = false; // seit dem Bearbeiten gibt es einen neuen Bezug oder andere Bohnen
     this._confirming = null; // was ein zweiter Klick löscht
-    this._filter = "all"; // was der Verlauf zeigt: all, beans oder saved
+    this._filter = "all";
     this._rows = HISTORY_ROWS;
     this._grind = null; // eingestellt, aber von der Integration noch nicht bestätigt
     this._grinding = 0;
@@ -429,24 +472,31 @@ class RoxyBaristaCard extends HTMLElement {
     if (event.reset || !this._live) {
       clearTimeout(this._finish);
       this._follow();
-      this._live = { curve: { time_s: [], pressure: [], flow: [], weight: [] } };
+      this._live = {
+        beans: event.beans, profile: event.profile, grinder: event.grinder,
+        curve: { time_s: [], pressure: [], flow: [], weight: [], temp: [], temp_target: [] },
+      };
     }
     this._live.target = event.target;
     for (const [key, values] of Object.entries(event.curve)) this._live.curve[key].push(...values);
-    if (event.reset) this._render();
-    else this._renderShot();
+    if (event.reset) this._renderSoon();
+    else if (!this._shotDraft) this._renderShot();
   }
 
   _takeBarista(event) {
     const newest = this._barista?.shots[0]?.id;
-    const other = this._barista && this._barista.entry_id !== event.entry_id;
-    const moved = event.shots[0]?.id > (newest ?? 0) || event.current !== this._barista?.current;
+    const other = this._entryId && this._entryId !== event.entry_id;
+    this._entryId = event.entry_id;
+    const previous = this._barista && this._current;
     this._barista = event;
+    const moved = event.shots[0]?.id > (newest ?? 0) || this._current.id !== previous?.id ||
+      this._current.selected !== previous?.selected;
     if (other) {
       this._details.clear();
-      this._draft = this._millDraft = this._shotDraft = null;
+      this._draft = this._profileDraft = this._millDraft = this._shotDraft = null;
     }
     if (!event.shots.some((shot) => shot.id === this._shotDraft?.id)) this._shotDraft = null;
+    if (this._profileDraft?.beans !== event.current) this._profileDraft = null;
     // Auch ohne Live-Kurve: Vielleicht lief der Bezug, während die Seite im Hintergrund war.
     if (moved || other) this._follow();
     if (this._live && event.shots[0]?.id !== newest) {
@@ -461,11 +511,10 @@ class RoxyBaristaCard extends HTMLElement {
 
   /** Zeigen, was gerade dran ist. Was jemand schon eingetippt hat, geht dabei nicht verloren. */
   _follow() {
-    if (this._shotDraft?.touched) {
+    if (this._shotDraft) {
       this._outdated = true;
       return;
     }
-    this._shotDraft = null;
     this._selected = null;
   }
 
@@ -479,14 +528,20 @@ class RoxyBaristaCard extends HTMLElement {
 
   async _fetch(id) {
     const known = this._details.get(id) ?? {};
-    this._details.set(id, { ...known, stale: false });
+    const request = { ...known, stale: false };
+    this._details.set(id, request);
     try {
       const details = await this._send("shot", { shot: id, language: this._language });
+      if (this._details.get(id) !== request || request.stale) return;
       this._details.set(id, details);
+      if (this._pressed) {
+        this._waiting = true;
+        return;
+      }
       this._renderShot();
       this._renderAdvice();
     } catch {
-      this._details.delete(id); // inzwischen gelöscht oder Verbindung weg
+      if (this._details.get(id) === request) this._details.delete(id); // inzwischen gelöscht oder Verbindung weg
     }
   }
 
@@ -521,7 +576,9 @@ class RoxyBaristaCard extends HTMLElement {
 
   /** Nie ein Bezug mit anderen Bohnen: Sonst gälte für die neuen, was zu den alten gehört. */
   get _latest() {
-    return this._barista?.shots.find((shot) => shot.beans === this._barista.current) ?? null;
+    return this._barista?.shots.find(
+      (shot) => shot.beans === this._barista.current && shot.profile === this._current.selected,
+    ) ?? null;
   }
 
   get _current() {
@@ -530,6 +587,17 @@ class RoxyBaristaCard extends HTMLElement {
 
   _beans(id) {
     return this._barista.beans.find((beans) => beans.id === id);
+  }
+
+  _combination(beansId, profileId) {
+    const beans = this._beans(beansId);
+    const profile = beans?.profiles.find((p) => p.id === profileId);
+    if (!profile) return "–";
+    return profile.named || beans.profiles.length > 1 ? `${beans.name} · ${profile.name}` : beans.name;
+  }
+
+  get _currentName() {
+    return this._combination(this._barista.current, this._current.selected);
   }
 
   _grinder(id) {
@@ -704,6 +772,10 @@ class RoxyBaristaCard extends HTMLElement {
   /** Was die Waage gerade anzeigt. Ist sie aus, bleibt die Zeile weg. */
   _renderScale() {
     const scale = this._scale;
+    if (scale?.retrying && !this._machine?.paused) {
+      this._swap("scale", icon("scale"), el("span", { class: "facts" }, this._t.retryScale));
+      return;
+    }
     if (!scale?.connected) {
       this._swap("scale");
       return;
@@ -762,8 +834,14 @@ class RoxyBaristaCard extends HTMLElement {
       return;
     }
     const { beans, current, may_change: mayChange } = this._barista;
-    const chips = beans.map((b) =>
-      this._button(b.name, () => b.id !== current && this._do("beans/select", { beans: b.id }), {
+    const recent = new Map();
+    for (const shot of this._barista.shots) {
+      if (!recent.has(shot.beans)) recent.set(shot.beans, recent.size);
+    }
+    const ordered = [...beans].sort((a, b) =>
+      (recent.get(a.id) ?? recent.size) - (recent.get(b.id) ?? recent.size));
+    const chips = ordered.map((b) =>
+      this._button(b.name, () => this._do("beans/select", { beans: b.id, profile: b.selected }), {
         class: "chip",
         key: `beans-${b.id}`,
         "aria-pressed": String(b.id === current),
@@ -780,16 +858,21 @@ class RoxyBaristaCard extends HTMLElement {
     }
     this._swap(
       "beans",
-      el("h3", {}, this._t.beans),
-      el("div", { class: "chips" }, chips),
+      el("div", { class: "title" },
+        el("h3", {}, this._t.next),
+        el("span", { class: "facts", role: "status" }, this._barista.prepared
+          ? `✓ ${this._t.prepared} · ${this._currentName}` : mayChange && this._t.prepare),
+      ),
+      el("div", { class: "chips", role: "group", "aria-label": this._t.beans }, chips),
       this._draft ? this._editor() : this._beanFacts(mayChange),
+      this._profileDraft ? this._profileEditor() : this._profiles(mayChange),
       this._millDraft ? this._millEditor() : this._mill(mayChange),
     );
   }
 
   _beanFacts(mayChange) {
     const beans = this._current;
-    const facts = [beans.roast && this._roast(beans.roast), this._t.shots(beans.shots)];
+    const facts = [beans.name, beans.roast && this._roast(beans.roast), this._t.shots(beans.shots)];
     return el(
       "div",
       { class: "mill" },
@@ -804,6 +887,72 @@ class RoxyBaristaCard extends HTMLElement {
             { class: "round", key: "beans-edit", "aria-label": this._t.editBeans, title: this._t.editBeans },
             icon("edit"),
           ),
+      ),
+    );
+  }
+
+  _profiles(mayChange) {
+    const { id: beans, profiles, selected } = this._current;
+    const profile = profiles.find((p) => p.id === selected);
+    const edit = (p) => {
+      this._profileDraft = { beans, profile: p?.id, name: p?.named ? p.name : "", dose_g: p?.dose_g ?? null };
+      this._confirming = null;
+      this._renderBeans();
+      this._sections.beans.querySelector("#profile-name")?.focus();
+    };
+    return [
+      el("div", { class: "title" },
+        el("h3", {}, this._t.profile),
+        el("span", { class: "facts" },
+          `${this._number(profile.dose_g ?? this._barista.default_dose)} g · ${this._t.shots(profile.shots)}`),
+        mayChange && this._button(this._t.editProfile, () => edit(profile), {
+          class: "round", key: "profile-edit", "aria-label": this._t.editProfile, title: this._t.editProfile,
+        }, icon("edit")),
+      ),
+      el("div", { class: "chips", role: "group", "aria-label": this._t.profile },
+        profiles.map((p) => this._button(p.name, () => this._do("beans/select", { beans, profile: p.id }), {
+          class: "chip", key: `profile-${p.id}`, "aria-pressed": String(p.id === selected), disabled: !mayChange,
+        })),
+        mayChange && this._button(this._t.newProfile, () => edit(), {
+          class: "chip add", key: "profile-add",
+        }, icon("plus"), this._t.newProfile),
+      ),
+    ];
+  }
+
+  _profileEditor() {
+    const draft = this._profileDraft;
+    const { profiles } = this._current;
+    const known = profiles.find((p) => p.id === draft.profile);
+    const close = () => {
+      this._profileDraft = null;
+      this._confirming = null;
+      this._renderBeans();
+    };
+    const save = async (event) => {
+      event.preventDefault();
+      if (await this._do("profile/set", draft)) close();
+    };
+    return el("form", { class: "editor", onsubmit: save },
+      el("label", { for: "profile-name" }, known ? this._t.editProfile : this._t.newProfile),
+      el("input", {
+        id: "profile-name", type: "text", required: true, maxlength: 40, "data-key": "profile-name",
+        placeholder: this._t.profilePlaceholder, value: draft.name, autocomplete: "off",
+        oninput: (event) => (draft.name = event.target.value),
+      }),
+      el("label", { for: "profile-dose" }, this._t.profileDose),
+      el("input", {
+        id: "profile-dose", type: "number", min: 5, max: 40, step: 0.1, inputmode: "decimal",
+        "data-key": "profile-dose", placeholder: this._number(this._barista.default_dose), value: draft.dose_g ?? "",
+        oninput: (event) => (draft.dose_g = event.target.value === "" ? null : event.target.valueAsNumber),
+      }),
+      el("div", { class: "actions" },
+        el("button", { type: "submit", class: "primary", "data-key": "profile-save" }, this._t.save),
+        this._button(this._t.cancel, close, { class: "quiet" }),
+        known && profiles.length > 1 && !known.shots &&
+          this._deleteButton("profile", this._t.remove, this._t.really, async () => {
+            if (await this._do("profile/delete", { beans: draft.beans, profile: known.id })) close();
+          }),
       ),
     );
   }
@@ -1026,6 +1175,10 @@ class RoxyBaristaCard extends HTMLElement {
   // ------------------------------------------------------------------ Bezug
 
   _renderShot() {
+    if (this._pressed && this._sections.shot.querySelector("form")) {
+      this._waiting = true;
+      return;
+    }
     if (!this._barista) {
       this._swap("shot");
       return;
@@ -1035,24 +1188,28 @@ class RoxyBaristaCard extends HTMLElement {
       return;
     }
     const shot = this._shot;
-    const notes = [this._machine?.paused && el("p", { class: "facts" }, this._t.notRecording), this._misplaced()];
+    const notes = [
+      this._machine?.paused && el("p", { class: "facts" }, this._t.notRecording),
+      this._assignment(this._selected ? shot : this._barista.shots[0]),
+      this._misplaced(),
+    ];
     if (!shot) {
       const any = this._barista.shots.length > 0;
       this._swap(
         "shot",
         ...notes,
-        el("p", { class: "empty" }, any ? this._t.noShotWith(this._current.name) : this._t.noShot),
+        el("p", { class: "empty" }, any ? this._t.noShotWith(this._currentName) : this._t.noShot),
       );
       return;
     }
     const latest = shot === this._latest;
     const newest = shot === this._barista.shots[0];
-    const good = this._reference(shot.beans, shot.grinder, shot.id);
+    const good = this._reference(shot.beans, shot.profile, shot.grinder, shot.id);
     const facts = [
       this._grinderName(shot.grinder),
       shot.grind !== null && `${this._t.grind} ${this._number(shot.grind, 2)}`,
       `${this._t.dose} ${this._number(shot.dose)} g`,
-      `${this._number(shot.temp)} °C`,
+      `${this._t.target} ${this._number(shot.temp)} °C`,
       this._climate(shot.room) && `${this._t.room} ${this._climate(shot.room)}`,
     ];
     const curve = this._detail(shot)?.curve;
@@ -1065,9 +1222,9 @@ class RoxyBaristaCard extends HTMLElement {
         el("h3", {}, newest ? this._t.lastShot : latest ? this._t.lastShotWith : this._t.earlierShot),
         el("span", { class: "when" }, this._when(shot.at)),
         !latest &&
-          this._button(this._t.backTo(this._current.name), () => this._select(null), { class: "quiet", key: "back" }),
+          this._button(this._t.backTo(this._currentName), () => this._select(null), { class: "quiet", key: "back" }),
       ),
-      el("p", { class: "facts" }, el("strong", {}, this._beans(shot.beans).name), ` · ${facts.filter(Boolean).join(" · ")}`),
+      el("p", { class: "facts" }, el("strong", {}, this._combination(shot.beans, shot.profile)), ` · ${facts.filter(Boolean).join(" · ")}`),
       shot.saved && this._shotDraft?.id !== shot.id && this._savedAs(shot),
       !shot.complete && el("p", { class: "facts" }, this._t.incomplete),
       this._tiles(
@@ -1087,14 +1244,15 @@ class RoxyBaristaCard extends HTMLElement {
   _renderLive() {
     const { curve, target } = this._live;
     const last = (key) => curve[key].at(-1) ?? 0;
-    const good = this._reference(this._barista.current, this._barista.grinder);
+    const { beans, profile, grinder } = this._live;
+    const good = this._reference(beans, profile, grinder);
     this._swap(
       "shot",
       el(
         "div",
         { class: "title" },
         el("h3", {}, this._t.brewing),
-        el("span", { class: "when" }, this._current.name),
+        el("span", { class: "when" }, this._combination(beans, profile)),
       ),
       this._tiles(
         [this._t.time, `${this._number(last("time_s"), 0)} s`, good && `${this._number(good.duration, 0)} s`],
@@ -1107,10 +1265,10 @@ class RoxyBaristaCard extends HTMLElement {
   }
 
   /** Der letzte gute Bezug mit diesen Bohnen und dieser Mühle als Vergleich. */
-  _reference(beansId, grinderId, except) {
-    const { good } = this._beans(beansId);
+  _reference(beansId, profileId, grinderId, except) {
+    const good = this._beans(beansId)?.good ?? [];
     return this._barista.shots.find(
-      ({ id, grinder }) => id !== except && grinder === grinderId && good.includes(id),
+      ({ id, profile, grinder }) => id !== except && profile === profileId && grinder === grinderId && good.includes(id),
     );
   }
 
@@ -1130,19 +1288,39 @@ class RoxyBaristaCard extends HTMLElement {
     );
   }
 
+  /** Ein Tipp ordnet genau die gezeigte Tasse zu, unabhängig von der Vorauswahl. */
+  _assignment(shot) {
+    if (!shot || shot.confirmed || this._shotDraft || !this._barista.may_change) return null;
+    const assign = (beans, profile) => this._do("shot/assign", { shot: shot.id, beans, profile });
+    const options = this._barista.beans.flatMap((b) => b.profiles
+      .filter((p) => b.id !== shot.beans || p.id !== shot.profile)
+      .map((p) => this._button(this._combination(b.id, p.id), () => assign(b.id, p.id), {
+        class: "chip", key: `assign-${shot.id}-${b.id}-${p.id}`,
+      })));
+    return el("div", { class: "assignment" },
+      el("div", { class: "title" }, el("h3", {}, this._t.assign), el("span", { class: "when" }, this._when(shot.at))),
+      el("div", { class: "chips" },
+        this._button(`${this._t.confirm} · ${this._combination(shot.beans, shot.profile)}`,
+          () => assign(shot.beans, shot.profile), { class: "primary", key: `confirm-${shot.id}` }),
+        options,
+      ),
+    );
+  }
+
   /** Gerade bezogen und erst danach die Bohnen umgestellt? Dann steht der Bezug bei den falschen. */
   _misplaced() {
     const { shots, current, may_change: mayChange } = this._barista;
     const shot = shots[0];
-    if (!mayChange || !shot || shot.saved || shot.beans === current || this._shotDraft) return null;
+    if (!mayChange || !shot?.confirmed || shot.saved || this._shotDraft || this._selected ||
+        (shot.beans === current && shot.profile === this._current.selected)) return null;
     if (Date.now() - new Date(shot.at) > RECENT_MS) return null;
     return el(
       "div",
       { class: "hint" },
-      el("p", {}, this._t.misplaced(this._when(shot.at), this._beans(shot.beans).name)),
+      el("p", {}, this._t.misplaced(this._when(shot.at), this._combination(shot.beans, shot.profile))),
       this._button(
-        this._t.belongsTo(this._current.name),
-        () => this._do("shot/move", { shot: shot.id, beans: current }),
+        this._t.belongsTo(this._currentName),
+        () => this._do("shot/update", { shot: shot.id, beans: current, profile: this._current.selected }),
         { class: "outline", key: "misplaced" },
       ),
     );
@@ -1150,8 +1328,10 @@ class RoxyBaristaCard extends HTMLElement {
 
   _shotActions(shot) {
     const edit = (keep) => {
-      const { id, beans, grinder, grind } = shot;
-      this._shotDraft = { id, keep, beans, grinder, grind, name: shot.name ?? "", note: shot.note ?? "" };
+      const { id, beans, profile, grinder, grind } = shot;
+      this._shotDraft = {
+        id, keep, beans, profile, grinder, grind, name: shot.name ?? "", note: shot.note ?? "", changed: new Set(),
+      };
       this._selected = id; // Beim Bearbeiten bleibt es dieser, auch wenn er zu anderen Bohnen kommt.
       this._outdated = false;
       this._confirming = null;
@@ -1199,25 +1379,41 @@ class RoxyBaristaCard extends HTMLElement {
   _shotEditor(shot) {
     const draft = this._shotDraft;
     const { beans, grinders } = this._barista;
-    const close = () => {
+    const close = (saved = false) => {
+      if (draft !== this._shotDraft) return;
       this._shotDraft = null;
-      if (this._outdated) this._selected = null;
+      if (this._outdated && !saved) this._selected = null;
       this._outdated = false;
       this._render();
     };
     const change = (key, value) => {
       draft[key] = value;
-      draft.touched = true;
+      draft.changed.add(key);
     };
-    const save = async (event) => {
+    const submit = async (data) => {
+      if (draft.saving || this._shotDraft !== draft) return;
+      draft.saving = true;
+      draft.failed = false;
+      this._renderSoon();
+      if (await this._do("shot/update", { shot: draft.id, ...data })) {
+        close(true);
+      } else {
+        draft.saving = false;
+        draft.failed = true;
+        this._renderSoon();
+      }
+    };
+    const save = (event) => {
       event.preventDefault();
-      const data = draft.keep ? { saved: true, name: draft.name, note: draft.note } : {};
-      for (const key of ["beans", "grinder", "grind"]) if (draft[key] !== shot[key]) data[key] = draft[key];
-      if (await this._do("shot/update", { shot: shot.id, ...data })) close();
+      const data = draft.keep ? { saved: true } : {};
+      // Parallele Änderungen auf einer anderen Karte nicht mit alten Werten überschreiben.
+      for (const key of draft.changed) data[key] = draft[key];
+      submit(data);
     };
+    const profiles = this._beans(draft.beans)?.profiles ?? [];
     return el(
       "form",
-      { class: "editor", onsubmit: save },
+      { class: "editor", onsubmit: save, inert: draft.saving, "aria-busy": String(Boolean(draft.saving)) },
       draft.keep && [
         el("label", { for: "shot-name" }, this._t.shotName),
         el("input", {
@@ -1228,7 +1424,18 @@ class RoxyBaristaCard extends HTMLElement {
       ],
       beans.length > 1 && [
         el("label", { for: "shot-beans" }, this._t.beansOfShot),
-        this._choice("shot-beans", this._t.beansOfShot, beans, draft.beans, (id) => change("beans", id)),
+        this._choice("shot-beans", this._t.beansOfShot, beans, draft.beans, (id) => {
+          change("beans", id);
+          change("profile", this._beans(id).selected);
+          this._renderShot();
+        }),
+      ],
+      profiles.length > 0 && [
+        el("label", { for: "shot-profile" }, this._t.profile),
+        this._choice("shot-profile", this._t.profile, profiles, draft.profile, (id) => {
+          change("beans", draft.beans);
+          change("profile", id);
+        }),
       ],
       grinders.length > 1 && [
         el("label", { for: "shot-grinder" }, this._t.grinder),
@@ -1248,15 +1455,16 @@ class RoxyBaristaCard extends HTMLElement {
           oninput: (event) => change("note", event.target.value),
         }),
       ],
+      draft.failed && el("p", { role: "alert" }, this._t.retrySave),
       el(
         "div",
         { class: "actions" },
-        el("button", { type: "submit", class: "primary", "data-key": "shot-submit" }, this._t.save),
-        this._button(this._t.cancel, close, { class: "quiet", key: "shot-cancel" }),
-        shot.saved &&
-          this._button(this._t.unsaveShot, async () => {
-            if (await this._do("shot/update", { shot: shot.id, saved: false })) close();
-          }, { class: "quiet" }),
+        el("button", { type: "submit", class: "primary", "data-key": "shot-submit", disabled: draft.saving },
+          draft.saving ? this._t.saving : this._t.save),
+        this._button(this._t.cancel, () => close(), { class: "quiet", key: "shot-cancel", disabled: draft.saving }),
+        shot.saved && this._button(this._t.unsaveShot, () => submit({ saved: false }), {
+          class: "quiet", disabled: draft.saving,
+        }),
       ),
     );
   }
@@ -1271,13 +1479,15 @@ class RoxyBaristaCard extends HTMLElement {
         el(
           "tr",
           {},
-          [time, curve.pressure[i], curve.flow[i], curve.weight[i]].map((value) =>
+          [time, curve.pressure[i], curve.flow[i], curve.weight[i], curve.temp[i]].map((value) =>
             el("td", {}, value.toLocaleString(this._language, { minimumFractionDigits: 1, maximumFractionDigits: 1 })),
           ),
         ),
       );
     });
-    const heads = ["s", `${this._t.pressure} (bar)`, `${this._t.flow} (ml/s)`, `${this._t.cup} (g)`];
+    const heads = [
+      "s", `${this._t.pressure} (bar)`, `${this._t.flow} (ml/s)`, `${this._t.cup} (g)`, `${this._t.brewTemp} (°C)`,
+    ];
     return el(
       "details",
       { open: this._tableOpen, ontoggle: (event) => (this._tableOpen = event.target.open) },
@@ -1294,7 +1504,7 @@ class RoxyBaristaCard extends HTMLElement {
   // ------------------------------------------------------------------ Kurve
 
   /**
-   * Druck, Fluss und Gewicht untereinander mit gemeinsamer Zeitachse. Jede Größe hat ihre eigene
+   * Druck, Fluss, Gewicht und Brühtemperatur untereinander mit gemeinsamer Zeitachse. Jede Größe hat ihre eigene
    * Skala; zwei Achsen in einem Bild würden Zusammenhänge vortäuschen.
    */
   _chart({ curve, target, range, good, live }) {
@@ -1322,11 +1532,18 @@ class RoxyBaristaCard extends HTMLElement {
         scale: scaleFor(Math.max(most("weight"), target), [[20, 10], [40, 20], [60, 20], [80, 40], [100, 50]]),
       },
     ];
+    if (curve.temp?.length) {
+      panels.push({
+        key: "temp", name: this._t.brewTemp, unit: "°C", height: 100,
+        scale: temperatureScale(curve, reference),
+      });
+    }
     let top = 0;
     for (const panel of panels) {
       panel.top = top + 24;
       panel.bottom = panel.top + panel.height;
-      panel.y = (value) => panel.bottom - (Math.min(value, panel.scale.top) / panel.scale.top) * panel.height;
+      const { bottom = 0, top: max } = panel.scale;
+      panel.y = (value) => panel.bottom - ((Math.min(value, max) - bottom) / (max - bottom)) * panel.height;
       top = panel.bottom + 8;
     }
     const height = top + 14;
@@ -1345,7 +1562,7 @@ class RoxyBaristaCard extends HTMLElement {
         const to = panel.y(range.to);
         root.append(svg("rect", { x: left, y: to, width: right - left, height: from - to, class: "range" }));
       }
-      for (let value = 0; value <= panel.scale.top; value += panel.scale.step) {
+      for (let value = panel.scale.bottom ?? 0; value <= panel.scale.top; value += panel.scale.step) {
         const y = panel.y(value);
         root.append(
           svg("line", { x1: left, x2: right, y1: y, y2: y, class: value ? "grid" : "axis" }),
@@ -1363,7 +1580,15 @@ class RoxyBaristaCard extends HTMLElement {
           svg("text", { x: left + 6, y: y - 5, class: "tick" }, `${this._t.target} ${this._number(target, 0)} g`),
         );
       }
-      if (reference) root.append(line(reference, panel, "good"));
+      if (panel.key === "temp" && curve.temp_target.length) {
+        // Profilwechsel als Stufe zeichnen. Die Solltemperatur springt, der Fühler folgt.
+        const points = curve.time_s.map((t, i) => {
+          const y = panel.y(curve.temp_target[i]);
+          return i ? `H${x(t)}V${y}` : `M${left},${y}`;
+        });
+        root.append(svg("path", { d: points.join(" "), class: "target temperature" }));
+      }
+      if (reference?.[panel.key]?.length) root.append(line(reference, panel, "good"));
       root.append(line(curve, panel, "this"));
       root.append(svg("text", { x: 0, y: panel.top - 9, class: "name" }, panel.name));
       panel.readout = svg("text", { x: right, y: panel.top - 9, class: "readout" });
@@ -1391,7 +1616,10 @@ class RoxyBaristaCard extends HTMLElement {
         panel.dot.setAttribute("cx", x(t));
         panel.dot.setAttribute("cy", panel.y(value));
         let text = "";
-        if (index !== null) {
+        if (panel.key === "temp") {
+          text = `${this._number(value)} °C`;
+          if (curve.temp_target[i] != null) text += ` · ${this._t.target} ${this._number(curve.temp_target[i])} °C`;
+        } else if (index !== null) {
           text = `${this._number(value)} ${panel.unit}`;
           if (reference && t <= end(reference)) {
             text += ` (${this._t.template} ${this._number(reference[panel.key][nearest(reference.time_s, t)])})`;
@@ -1446,7 +1674,7 @@ class RoxyBaristaCard extends HTMLElement {
       "rate",
       el("h3", {}, this._t.howWasIt),
       shot !== this._barista.shots[0] &&
-        el("p", { class: "facts" }, `${this._when(shot.at)} · ${this._beans(shot.beans).name}`),
+        el("p", { class: "facts" }, `${this._when(shot.at)} · ${this._combination(shot.beans, shot.profile)}`),
       el(
         "div",
         { class: "chips" },
@@ -1500,6 +1728,13 @@ class RoxyBaristaCard extends HTMLElement {
   // ------------------------------------------------------------------ Verlauf
 
   _select(id) {
+    if (this._shotDraft) {
+      this._sections.shot.querySelector("form")?.scrollIntoView({ block: "nearest" });
+      this.dispatchEvent(new CustomEvent("hass-notification", {
+        detail: { message: this._t.finishEdit }, bubbles: true, composed: true,
+      }));
+      return;
+    }
     this._selected = id;
     this._shotDraft = null;
     this._outdated = false;
@@ -1512,17 +1747,20 @@ class RoxyBaristaCard extends HTMLElement {
 
   _renderHistory() {
     const { shots = [], beans = [], current } = this._barista ?? {};
-    // Ein einziger Bezug steht schon oben, außer es sind inzwischen andere Bohnen in der Mühle.
-    if (!shots.length || (shots.length === 1 && this._latest)) {
+    if (!shots.length) {
       this._swap("history");
       return;
     }
     const filters = [
       ["all", this._t.all, () => true],
       beans.length > 1 && ["beans", this._t.theseBeans, (shot) => shot.beans === current],
+      this._current.profiles.length > 1 &&
+        ["profile", this._t.thisProfile, (shot) => shot.beans === current && shot.profile === this._current.selected],
+      shots.some((shot) => !shot.confirmed) && ["pending", this._t.pending, (shot) => !shot.confirmed],
       shots.some((shot) => shot.saved) && ["saved", this._t.saved, (shot) => shot.saved],
     ].filter(Boolean);
     const [active, , matches] = filters.find(([key]) => key === this._filter) ?? filters[0];
+    this._filter = active;
     const shown = shots.filter(matches);
     const filter = (key) => {
       this._filter = key;
@@ -1559,19 +1797,25 @@ class RoxyBaristaCard extends HTMLElement {
       {},
       this._button(
         String(shot.id),
-        () => this._select(shot === this._latest ? null : shot.id),
+        () => this._select(shot.id),
         { class: "row", key: `row-${shot.id}`, "aria-current": shot === this._shot ? "true" : undefined },
         el(
           "span",
           { class: "main" },
           shot.saved && icon("star"),
+          !shot.confirmed && el("strong", { class: "pending" }, `${this._t.pending} · `),
           shot.name && el("strong", {}, `${shot.name} · `),
-          `${this._when(shot.at)} · ${this._beans(shot.beans).name}`,
+          `${this._when(shot.at)} · ${this._combination(shot.beans, shot.profile)}`,
         ),
         el("span", { class: `taste ${shot.taste === "good" ? "good" : ""}` },
           shot.taste ? this._taste(shot.taste) : this._t.unrated),
         el("span", { class: "facts" }, facts.filter(Boolean).join(" · ")),
       ),
+      !shot.saved && this._barista.may_change && this._button(this._t.saveShot, () =>
+        this._do("shot/update", { shot: shot.id, saved: true }), {
+          class: "round", key: `save-${shot.id}`, title: this._t.saveShot,
+          "aria-label": `${this._t.saveShot} · ${this._when(shot.at)} · ${this._combination(shot.beans, shot.profile)}`,
+        }, icon("star")),
     );
   }
 }
@@ -1752,7 +1996,19 @@ select option { color: var(--ink); background: var(--surface); }
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
   padding: 12px; border: 1px solid var(--line); border-radius: 12px;
 }
+.assignment {
+  display: grid; gap: 10px; padding: 14px; border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+.assignment .chips { max-height: 180px; overflow-y: auto; padding: 3px; }
+.assignment .primary, .facts, .saved, .when { overflow-wrap: anywhere; }
+.pending { color: var(--accent); }
 .saved { display: flex; gap: 8px; }
+.editor [role="alert"] { color: var(--danger); }
+.history .segments { flex-wrap: wrap; }
+.history li { display: flex; align-items: center; border-bottom: 1px solid var(--line); }
+.history .round { color: var(--soft); flex: none; }
+.history .round:hover { color: var(--warning); }
 .saved .icon, .row .icon { fill: var(--warning); }
 .note { white-space: pre-line; overflow-wrap: anywhere; }
 .row .icon { width: 16px; height: 16px; margin-inline-end: 4px; vertical-align: -3px; }
@@ -1774,7 +2030,8 @@ select option { color: var(--ink); background: var(--surface); }
 @container (max-width: 420px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
 
 .chart { min-width: 0; }
-.chart.loading { height: 334px; }
+.chart.loading { height: 466px; }
+.chart .temperature { fill: none; stroke: var(--bean-light); stroke-width: 1.6; }
 .chart svg { display: block; max-width: 100%; touch-action: pan-y; border-radius: 6px; }
 .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; color: var(--soft); margin-bottom: 6px; }
 .key { display: flex; align-items: center; gap: 8px; }
@@ -1796,15 +2053,17 @@ polyline.good { stroke: var(--soft); opacity: .6; }
 .cursor { stroke: var(--soft); visibility: hidden; }
 .reading .dot, .reading .cursor, .live .dot { visibility: visible; }
 details summary { cursor: pointer; color: var(--soft); min-height: 28px; }
+details { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-th { font-weight: 500; color: var(--soft); }
+th { font-weight: 500; color: var(--soft); overflow-wrap: anywhere; }
 th, td { text-align: end; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+@container (max-width: 420px) { th, td { padding-inline: 3px; font-size: 13px; } }
 
 .headline { font-size: 20px; font-weight: 600; line-height: 1.3; text-wrap: balance; }
 ul { list-style: none; }
 .row {
   display: grid; grid-template-columns: 1fr auto; gap: 0 12px; width: 100%; padding: 10px 8px; text-align: start;
-  border-bottom: 1px solid var(--line);
+  min-width: 0;
 }
 .row .main { overflow-wrap: anywhere; }
 .row .facts { grid-column: 1 / -1; font-size: 13px; }

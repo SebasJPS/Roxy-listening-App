@@ -48,12 +48,13 @@ class Scale:
         self._listeners: list[CALLBACK_TYPE] = []
         self._task: asyncio.Task | None = None
         self._connecting: asyncio.Task[BleakClientWithServiceCache] | None = None
+        self._subscribing: asyncio.Task | None = None
         self._client: BleakClientWithServiceCache | None = None
         self._session_end = asyncio.Event()
         self._resume = asyncio.Event()  # nicht gesetzt: freigegeben
         self._resume.set()
         # Zeiten nach time.monotonic()
-        self._tried_at = 0.0  # Ende des letzten Versuchs oder der letzten Verbindung
+        self._tried_at = 0.0  # älteste noch interessante Bluetooth-Meldung
         self._last_data = 0.0
         self._updated_at = 0.0
 
@@ -103,6 +104,8 @@ class Scale:
         self._session_end.set()
         if self._connecting is not None:
             self._connecting.cancel()
+        if self._subscribing is not None:
+            self._subscribing.cancel()
 
     @callback
     def async_resume(self) -> None:
@@ -122,16 +125,24 @@ class Scale:
     async def _async_run(self) -> None:
         await async_close_stale(self.address)
         backoff = RECONNECT_MIN_S
+        retry_at = 0.0
         while True:
             await self._resume.wait()
             # Nur versuchen, wenn die Waage sendet. HA kennt sie nach dem Ausschalten noch
             # minutenlang, und jeder vergebliche Versuch belegt den Adapter, den die Maschine braucht.
-            since = max(time.monotonic() - SEEN_RECENTLY_S, self._tried_at)
-            device = self._ble_device() if self._advertised_since(since) else None
-            if device is None:
-                await asyncio.sleep(SCALE_POLL_S)
-                continue
             try:
+                since = max(time.monotonic() - SEEN_RECENTLY_S, self._tried_at)
+                device = self._ble_device() if self._advertised_since(since) else None
+                if device is None:
+                    # Nach einer Sendepause beim nächsten Einschalten sofort reagieren.
+                    backoff, retry_at = RECONNECT_MIN_S, 0.0
+                    await asyncio.sleep(SCALE_POLL_S)
+                    continue
+                if (remaining := retry_at - time.monotonic()) > 0:
+                    await asyncio.sleep(min(remaining, SCALE_POLL_S))
+                    continue
+                # Auch ein einzelnes neues Signal beim Trennen oder in der Wartezeit zählt.
+                self._tried_at = time.monotonic()
                 await self._async_session(device)
             except Exception as err:  # die Schleife muss jeden Fehler überleben
                 expected = isinstance(err, CONNECTION_ERRORS)
@@ -144,20 +155,21 @@ class Scale:
                 )
                 self.error = describe(err)
                 self._async_update_listeners()
-                await asyncio.sleep(backoff)
+                retry_at = time.monotonic() + backoff
                 backoff = min(backoff * 2, RECONNECT_MAX_S)
+                await asyncio.sleep(RECONNECT_MIN_S)
             else:
                 backoff = RECONNECT_MIN_S
-            finally:
-                self._tried_at = time.monotonic()
 
     async def _async_session(self, device: BLEDevice) -> None:
         def _on_disconnect(ended: BleakClientWithServiceCache) -> None:
-            if self._client in (None, ended):  # nicht die Meldung über eine frühere Verbindung
+            if self._client is ended:
                 self._session_end.set()
+                if self._subscribing is not None:
+                    self._subscribing.cancel()
 
         def _on_notify(_sender: object, data: bytearray) -> None:
-            if self._client is client:  # Beim Trennen kommen noch Nachzügler.
+            if self._client is client and not self._session_end.is_set():
                 self._async_handle_message(data)
 
         # Eigene Task, damit die Freigabe auch einen laufenden Versuch abbrechen kann.
@@ -172,7 +184,8 @@ class Scale:
             "roxy scale connect",
         )
         try:
-            client = await self._connecting
+            async with asyncio.timeout(SUBSCRIBE_TIMEOUT_S):
+                client = await self._connecting
         except asyncio.CancelledError:
             if asyncio.current_task().cancelling():
                 raise  # die Integration wird entladen
@@ -186,15 +199,28 @@ class Scale:
         try:
             if not self._resume.is_set() or not client.is_connected:
                 return
+            self._subscribing = self.hass.async_create_background_task(
+                client.start_notify(WEIGHT_UUID, _on_notify), "roxy scale subscribe"
+            )
             try:
                 async with asyncio.timeout(SUBSCRIBE_TIMEOUT_S):
-                    await client.start_notify(WEIGHT_UUID, _on_notify)
+                    await self._subscribing
+            except asyncio.CancelledError:
+                if asyncio.current_task().cancelling():
+                    raise
+                return
             except BleakError:
                 # Vielleicht veraltet, z. B. nach einem Firmware-Update. Ist die Verbindung weg,
                 # lag es am Funk.
                 clear_cache = client.is_connected
                 raise
+            finally:
+                self._subscribing = None
+            if self._session_end.is_set() or not client.is_connected:
+                return
             _LOGGER.info("Waage verbunden")
+            if self.reading is None:
+                self._last_data = time.monotonic()  # erst ab der Anmeldung Messwerte erwarten
             self.connected = True
             self.error = None
             self._async_update_listeners()
@@ -214,28 +240,35 @@ class Scale:
 
     async def _async_wait_for_session_end(self) -> None:
         """Warten, bis die Verbindung endet. Die Meldung darüber kann verloren gehen."""
-        self._last_data = time.monotonic()
         while not self._session_end.is_set():
+            # Nach einer Frist den Wert ausblenden, nach zwei auch ohne neue
+            # Bluetooth-Werbung trennen. Eine hängende Verbindung kann sie verhindern.
+            deadline = self._last_data + SCALE_SILENCE_S
+            if self.reading is None and self.error:
+                deadline += SCALE_SILENCE_S
             try:
-                async with asyncio.timeout(SCALE_SILENCE_S):
+                async with asyncio.timeout(max(0, deadline - time.monotonic())):
                     await self._session_end.wait()
             except TimeoutError:
                 last = self._last_data
-                if time.monotonic() - last < SCALE_SILENCE_S:
+                silence = time.monotonic() - last
+                if silence < SCALE_SILENCE_S:
                     continue
-                if self.reading is not None:  # kein eingefrorener Wert
+                if not self.error:
                     self.reading = None
+                    self.error = "No valid scale readings"
                     self._async_update_listeners()
-                if self._advertised_since(last):
-                    return  # Sie bietet sich zum Verbinden an, also steht diese hier nicht mehr.
+                if silence >= 2 * SCALE_SILENCE_S or self._advertised_since(last):
+                    return
 
     @callback
     def _async_handle_message(self, data: bytearray) -> None:
-        self._last_data = time.monotonic()
         self.raw_messages.append(data.hex())
         reading = parse(data)
         if reading is None:
             return
+        self._last_data = self._tried_at = time.monotonic()
+        self.error = None
         first = self.reading is None
         if reading.battery is None and self.reading is not None:
             reading = dataclasses.replace(reading, battery=self.reading.battery)

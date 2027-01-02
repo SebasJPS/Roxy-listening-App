@@ -114,6 +114,7 @@ class ShotResult:
             "flow": [round(s.flow, 2) for s in self.samples],
             "weight": [round(s.weight, 1) for s in self.samples],
             "temp": [round(s.temp, 1) for s in self.samples],
+            "temp_target": [round(s.temp_target, 1) for s in self.samples],
         }
 
 

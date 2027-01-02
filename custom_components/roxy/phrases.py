@@ -246,6 +246,7 @@ _DE = {
     "last_with": "Zuletzt mit {beans}: {text}",
     "no_shot_with": "Zu {beans} kenne ich noch keinen Bezug.",
     "show.no_shot_with": "Noch kein Bezug mit diesen Bohnen",
+    "show.no_shot_profile": "Noch kein Bezug mit diesem Brühprofil",
     "other_beans": "Der letzte Bezug lief noch mit {beans}.",
     # Antworten ohne Vorschlag
     "ask_taste": (
@@ -465,6 +466,7 @@ _EN = {
     "last_with": "Last time with {beans}: {text}",
     "no_shot_with": "I have not seen a shot with {beans} yet.",
     "show.no_shot_with": "No shot with these beans yet",
+    "show.no_shot_profile": "No shot with this brew profile yet",
     "other_beans": "The last shot still used {beans}.",
     "ask_taste": (
         "What does it taste like? Say for example “coffee too sour”, “coffee too bitter”, "

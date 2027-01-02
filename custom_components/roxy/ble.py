@@ -48,4 +48,5 @@ async def async_disconnect(
         _LOGGER.debug("Trennen fehlgeschlagen (%r)", err)
         await async_close_stale(address)
     if clear_cache:
-        await client.clear_cache()  # erst jetzt: Es löscht das Gerät in BlueZ.
+        async with asyncio.timeout(DISCONNECT_TIMEOUT_S):
+            await client.clear_cache()  # erst jetzt: Es löscht das Gerät in BlueZ.

@@ -213,7 +213,7 @@ def test_every_shot_is_kept(barista: Barista) -> None:
     brew(barista, FITS)
     rate(barista, Taste.GOOD)
     assert [(s.taste, s.grind) for s in barista.shots] == [(None, 12), (Taste.GOOD, 12)]
-    assert set(barista.shots[0].curve) == {"time_s", "pressure", "flow", "weight", "temp"}
+    assert set(barista.shots[0].curve) == {"time_s", "pressure", "flow", "weight", "temp", "temp_target"}
 
 
 def test_long_curves_are_thinned(barista: Barista) -> None:

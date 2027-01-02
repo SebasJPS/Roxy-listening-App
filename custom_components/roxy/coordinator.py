@@ -566,6 +566,7 @@ class RoxyCoordinator:
 
         if flags & Update.SHOT_STARTED:
             self._async_finalize_shot()  # falls der vorige noch nicht gewertet ist
+            self.barista.async_begin_shot()
         if flags & Update.SHOT_RESUMED:
             self._async_take_pending()  # läuft weiter und wird erst am Ende gewertet
         if flags & Update.SHOT_ENDED and self.parser.last_shot is not None:
@@ -622,9 +623,11 @@ class RoxyCoordinator:
         if shot is None:
             return
         if shot.duration_s < self.min_shot_seconds:
+            self.barista.started = None
             _LOGGER.debug("Roxy: Bezug %.1f s zu kurz, wird nicht gezählt", shot.duration_s)
             return
         if not shot.is_coffee:
+            self.barista.started = None
             _LOGGER.debug("Roxy: Spülen oder Heißwasser, wird nicht gezählt: %s", shot.summary())
             return
         self.parser.interrupted = None  # gewertet: Was danach kommt, ist ein neuer Bezug.

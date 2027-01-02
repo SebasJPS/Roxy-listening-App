@@ -45,7 +45,7 @@ Auch ganze Sätze gehen: „Der Espresso schmeckt immer noch ein bisschen zu sau
 
 ### Bohnen
 
-Der Barista führt für jede Sorte ein eigenes Gedächtnis: Röstung, Mahlgrad, Bezüge, Rückmeldungen und den letzten guten Bezug als Vorlage. Kommt eine Sorte wieder in die Mühle, nennt er dir die Einstellungen, die zuletzt gut waren.
+Auf der Seite **Roxy** stehen die zuletzt verwendeten Sorten vorn. Für jede Sorte kannst du mehrere **Brühprofile** führen, zum Beispiel Espresso, Café Crème und Ristretto. Sie teilen die Röstung. Mahlgrad, Rückmeldungen und Vorlage merkt sich der Barista je Profil und Mühle.
 
 | Du sagst | Das passiert |
 |---|---|
@@ -55,21 +55,29 @@ Der Barista führt für jede Sorte ein eigenes Gedächtnis: Röstung, Mahlgrad, 
 | „Wechsle auf die Bohnen Kenia“, „Ich habe wieder Kenia eingefüllt“ | holt eine bekannte Sorte zurück |
 | „Welche Bohnen sind drin?“ | nennt die Sorte in der Mühle |
 
-Auf der Seite „Roxy“ geht das per Antippen. Dort kannst du Sorten auch umbenennen und löschen. Beim Löschen verschwinden ihre Bezüge aus dem Verlauf.
+Auf der Seite „Roxy“ kannst du Sorten umbenennen und löschen. Beim Löschen verschwinden auch ihre Bezüge aus dem Verlauf.
+
+### Brühprofile und Bohnenwechsel
+
+- **Einrichten** – Das Profil **Standard** enthält die bisherigen Bezüge und Mahlgrade einer Sorte. Über den Stift kannst du es z. B. in „Espresso“ umbenennen. Mit **Neues Profil** legst du weitere Zubereitungen an. Beim Siebgewicht gilt die Einstellung der Integration, wenn du das Feld leer lässt. Löschen kannst du ein leeres Profil, solange der Sorte ein weiteres bleibt.
+- **Vor dem Bezug** – Tippe auf die Bohne oder das Profil, auch wenn die Auswahl vom letzten Mal noch passt. Das Häkchen zeigt die Vorauswahl für genau einen Kaffee. Ein Spülgang verbraucht sie nicht. Sobald die Pumpe läuft, gilt eine neue Auswahl für die nächste Tasse.
+- **Nach dem Bezug** – Ohne Vorauswahl zeichnet Roxy trotzdem auf. Die letzte Kombination ist ein Vorschlag. Tippe auf **Bestätigen** oder direkt auf die richtige Kombination aus Bohne und Profil. Noch nicht bestätigte Bezüge findest du unter **Verlauf → Offen**. Zuordnen und dauerhaft speichern sind unabhängig voneinander.
+
+Die Profile sind Namen und Einstellungen für den Barista in Home Assistant. Das Maschinenprofil wählst du weiterhin an der Roxy. Die Integration liest dessen Namen nicht aus.
 
 ### Bezüge speichern und wiederholen
 
-Jeder Bezug, den Home Assistant mitliest, landet von selbst im Verlauf. Einen besonders guten hältst du mit **Bezug speichern** fest, auf Wunsch mit Name und Notiz, zum Beispiel dem Profil in der Roxy-App. Gespeicherte Bezüge werden nie automatisch gelöscht und haben im Verlauf einen eigenen Filter.
+Jeder Bezug, den Home Assistant mitliest, landet von selbst im Verlauf. Mit dem **Stern** in der Zeile behältst du ihn dauerhaft. Über **Bezug speichern** kannst du ihm auch einen Namen und eine Notiz geben. Ein offenes Formular bleibt bei der gewählten Tasse, auch wenn schon die nächste läuft. Gespeicherte Bezüge werden nie automatisch gelöscht und haben im Verlauf einen eigenen Filter.
 
-Angezeigt wird immer der letzte Bezug mit den Bohnen, die gerade in der Mühle sind. Hast du die Bohnen erst nach dem Bezug umgestellt, bietet dir die Seite eine Stunde lang an, ihn umzuhängen. Bohnen, Mühle und Mahlgrad eines Bezugs änderst du mit **Berichtigen**, bei gespeicherten mit **Bearbeiten**.
+Die Karte zeigt den letzten Bezug der gewählten Bohne und des gewählten Profils. Einen früheren Bezug öffnest du im Verlauf. Hast du die Bohnen erst nach dem Bezug umgestellt, bietet dir die Seite eine Stunde lang an, ihn umzuhängen. Bohnen, Profil, Mühle und Mahlgrad eines Bezugs änderst du mit **Berichtigen**, bei gespeicherten mit **Bearbeiten**.
 
-**Wiederholen** stellt Bohnen, Mühle und Mahlgrad auf der Seite „Roxy“ wieder so ein wie damals und nennt dir das ganze Rezept: Mahlgrad, Siebgewicht, Temperatur und Menge. An der Mühle und in der Roxy-App stellst du es selbst ein.
+**Wiederholen** stellt Bohnen, Profil, Mühle und Mahlgrad auf der Seite „Roxy“ wieder so ein wie damals und nennt dir das ganze Rezept: Mahlgrad, Siebgewicht, Temperatur und Menge. An der Mühle und in der Roxy-App stellst du es selbst ein.
 
 Mit den gespeicherten Bezügen der Roxy-App hat das nichts zu tun: Home Assistant kann sie weder lesen noch dort welche ablegen. Bezüge, die du mit verbundener App machst, sieht es nicht.
 
 ### Mühlen
 
-Hast du mehrere Mühlen, lege sie auf der Seite „Roxy“ mit **+** an. Jede hat ihre eigene Schrittweite und Richtung und für jede Bohnensorte einen eigenen Mahlgrad. Der Barista vergleicht nur Bezüge derselben Mühle. Wechselst du die Bohnen, kommt die Mühle mit, mit der du sie zuletzt gemahlen hast.
+Hast du mehrere Mühlen, lege sie auf der Seite „Roxy“ mit **+** an. Jede hat ihre eigene Schrittweite und Richtung und für jedes Brühprofil der Bohnensorte einen eigenen Mahlgrad. Der Barista vergleicht nur Bezüge derselben Mühle. Wechselst du das Profil, kommt die dafür zuletzt verwendete Mühle mit.
 
 ### Raumklima
 
@@ -90,7 +98,7 @@ Hast du eine **Themis Mini** oder **Themis Ultra**, zeigt Home Assistant auch, w
 1. Waage einschalten und die BOOKOO-App schließen.
 2. *Geräte & Dienste → Roxy Espresso → Konfigurieren → Waage* öffnen und die Waage auswählen.
 
-Danach verbindet sich Home Assistant von selbst, sobald die Waage an ist. Auf der Seite „Roxy“ steht dann oben ihre Anzeige. Ist die Waage aus, verschwindet die Zeile, und die Maschine läuft wie gewohnt weiter.
+Danach verbindet sich Home Assistant von selbst, sobald die Waage an ist. Auf der Seite „Roxy“ steht dann oben ihre Anzeige. Bleiben gültige Messwerte fünf Sekunden lang aus, wird das alte Gewicht ausgeblendet. Spätestens nach zehn Sekunden ohne Messwerte gibt Home Assistant die Verbindung frei und verbindet sich wieder, sobald die Waage ein neues Bluetooth-Signal sendet. Die Maschine zeichnet unabhängig davon weiter auf.
 
 - Die Waage nimmt nur **eine Verbindung** an. Für die BOOKOO-App schaltest du „Für Roxy-App freigeben“ ein, das gibt Maschine und Waage frei.
 - Home Assistant **liest nur**. Tarieren und Timer bedienst du an der Waage.
@@ -100,9 +108,9 @@ Danach verbindet sich Home Assistant von selbst, sobald die Waage an ist. Auf de
 
 Nach der Einrichtung steht **Roxy** in der Seitenleiste. Dort findest du:
 
-- **Kurve** von Druck, Fluss und Gewicht, während des Bezugs live. In Grau liegt der letzte gute Bezug mit diesen Bohnen darunter. Fahre mit Maus oder Finger darüber, um Werte abzulesen.
+- **Kurven** für Druck, Fluss, Gewicht und Brühtemperatur, live und im Verlauf. Die gestrichelte Linie im Temperaturdiagramm zeigt den Sollwert der jeweiligen Profilstufe. Bei älteren Bezügen ist nur der Sollwert der Hauptstufe bekannt. In Grau liegt der letzte gute Bezug mit derselben Bohne, demselben Profil und derselben Mühle darunter. Fahre mit Maus oder Finger darüber, um die Werte abzulesen.
 - **Bewertung und Rat**, auch nachträglich für frühere Bezüge.
-- **Bohnen, Mühle und Mahlgrad** mit einem Tipp gewechselt oder verstellt.
+- **Bohnen, Profil, Mühle und Mahlgrad** mit einem Tipp gewechselt oder verstellt.
 - **Schalter „Roxy-App benutzen“:** An gibt Home Assistant Maschine und Waage für die Apps frei, aus verbindet es sich wieder. Er bleibt an, bis du ihn ausschaltest, auch nach einem Neustart. Solange er an ist, zeichnet Home Assistant keine Bezüge auf.
 - **Verlauf** aller gespeicherten Bezüge mit Bohnen, Mahlgrad, Siebgewicht und Bewertung von damals. Hast du vergessen, die Bohnen zu wechseln, öffnest du den Bezug dort und ordnest ihn mit **Berichtigen** der richtigen Sorte zu.
 
@@ -117,7 +125,7 @@ Eine Ressource musst du dafür nicht eintragen. Fehlt die Karte direkt nach der 
 **Gut zu wissen:**
 
 - Der Barista ist ein **Regelwerk mit Gedächtnis, kein Sprachmodell**. Er vergleicht Druck, Fluss, Temperatur und Brühverhältnis des letzten Bezugs mit Erfahrungswerten für Espresso. Alles läuft in Home Assistant, ohne Internet und ohne Konto.
-- Er speichert die letzten 100 Bezüge samt Kurve. Gespeicherte bleiben zusätzlich, ebenso von jeder Sorte und Mühle der letzte und der letzte gute. In den Rat fließen die letzten 20 Rückmeldungen zu den Bohnen ein. Hilft ein Weg nicht, schlägt er den nächsten vor, und ein guter Bezug wird zur Vorlage.
+- Er speichert die letzten 100 Bezüge samt Kurve. Gespeicherte bleiben zusätzlich, ebenso je Sorte, Profil und Mühle der letzte und der letzte gute. In den Rat fließen die letzten 20 Rückmeldungen zu dieser Kombination ein. Hilft ein Weg nicht, schlägt er den nächsten vor, und ein guter Bezug wird zur Vorlage.
 - Er **stellt nichts um**. Temperatur und Brühverhältnis änderst du in der Roxy-App (vorher „Für Roxy-App freigeben“ einschalten), den Mahlgrad an der Mühle.
 - Er kennt nur die Messwerte und deine Angaben. Wasser und ob das Kaffeemehl gleichmäßig verteilt war, sieht er nicht.
 - **Mit Sprachmodell:** Nutzt du in Assist einen KI-Agenten, bekommt er den Barista von selbst als Werkzeug, sobald er Home Assistant steuern darf (nicht bei HA 2026.8 und 2026.9). Die Sätze oben beantwortet weiterhin Home Assistant selbst. Freiere Fragen gehen samt dem Rat an den Anbieter des Sprachmodells.
@@ -143,6 +151,7 @@ Entitäts-IDs bei deutscher HA-Sprache (bei Englisch entsprechend `pressure`, `w
 | `select.roxy_espresso_geschmack` | wie der letzte Bezug geschmeckt hat |
 | `select.roxy_espresso_bohnen`, `text.roxy_espresso_name_der_bohnen`, `button.roxy_espresso_neue_bohnen` | Bohnen in der Mühle: wechseln, benennen, neue anfangen |
 | `number.roxy_espresso_mahlgrad`, `select.roxy_espresso_rostung` | Mahlgrad und Röstung der Bohnen in der Mühle |
+| `select.roxy_espresso_bruhprofil` | Brühprofil für die ausgewählte Bohnensorte |
 | `select.roxy_espresso_muhle` | Mühle, die du gerade benutzt |
 | `sensor.roxy_espresso_druck` | Druck (bar), live alle ~0,4 s während des Bezugs |
 | `sensor.roxy_espresso_fluss` | Fluss (mL/s) |

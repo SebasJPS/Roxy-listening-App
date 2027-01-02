@@ -150,6 +150,9 @@
           "dark": "Dunkel"
         }
       },
+      "profile": {
+        "name": "Brühprofil"
+      },
       "grinder": {
         "name": "Mühle"
       }
