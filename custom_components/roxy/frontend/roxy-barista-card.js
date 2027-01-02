@@ -359,7 +359,7 @@ function icon(name) {
 function chartScales(curve, reference, target, live, width) {
   const values = (key) => [...(curve[key] ?? []), ...(reference?.[key] ?? [])];
   const extent = (key, minimum) => Math.max(minimum, ...values(key));
-  const longest = Math.max(live ? 30 : 10, curve.time_s.at(-1) ?? 0, reference?.time_s.at(-1) ?? 0);
+  const longest = Math.max(live ? 30 : 10, curve.time_s.at(-1) ?? 0, reference?.time_s?.at(-1) ?? 0);
   const spacing = Math.max(2, Math.floor((width - 56) / 53));
   const interval = [5, 10, 15, 20, 30, 60, 120, 300].find((s) => Math.ceil(longest / s) <= spacing)
     ?? Math.ceil(longest / spacing);
@@ -1774,8 +1774,8 @@ class RoxyBaristaCard extends HTMLElement {
   /** Eine Zeitachse für alle Reihen. Die Skalen gelten auch beim Umschalten. */
   _chart({ curve, target, range, good, live = false }) {
     const t = this._t;
-    const compare = good && this._compare;
-    const reference = compare && this._detail(good)?.curve;
+    const compare = this._compare && Boolean(good);
+    const reference = compare ? this._detail(good)?.curve : null;
     const width = Math.max(this._width, 210);
     const { series, end, interval } = chartScales(curve, reference, target, live, width);
     const keys = Object.keys(series);
@@ -1837,7 +1837,7 @@ class RoxyBaristaCard extends HTMLElement {
         const comparable = ref?.length && seconds <= reference.time_s.at(-1);
         if (compare) {
           const refValue = comparable ? this._number(ref[nearest(reference.time_s, seconds)]) : "–";
-          readouts[key].append(el("small", { class: "ref-value" }, `${t.template} ${refValue}`));
+          readouts[key].append(el("small", { class: "ref-value" }, ` ${t.template} ${refValue}`));
         }
       }
       for (const [root, plotted] of plots) {
@@ -2423,7 +2423,7 @@ button.star[aria-pressed="true"] .icon, .saved .icon, .row .icon { color: var(--
 .legend { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; line-height: 1.5; }
 .legend strong { color: var(--ink); font-weight: 570; }
 .legend:nth-child(2) { flex-direction: row-reverse; text-align: end; }
-.ref-value { width: 100%; color: var(--soft); font-weight: 400; font-size: 12px; }
+.ref-value { display: block; color: var(--soft); font-weight: 400; font-size: 12px; }
 button.legend { min-height: 34px; border-radius: 6px; }
 button.legend[aria-pressed="true"] { background: var(--muted); box-shadow: 0 0 0 4px var(--muted); }
 .temp { color: var(--heat); }

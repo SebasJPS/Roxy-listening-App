@@ -29,6 +29,11 @@ test("Beide Achsen eines Paars teilen sich die Rasterlinien und zeigen die Sollw
   assert.equal(interval, 5);
 });
 
+test("Bei ausgeblendeter Vorlage bleiben die Skalen des Bezugs sichtbar", () => {
+  const hidden = chartScales(curve, false, 36, false, 330);
+  assert.deepEqual(hidden, chartScales(curve, null, 36, false, 330));
+});
+
 test("Auch auf dem Handy bleiben die längere Vorlage und ihre Spitzen sichtbar", () => {
   const template = { time_s: [0, 53], temp: [96, 97], weight: [0, 87], pressure: [0, 12], flow: [0, 6.3] };
   const { series, end, interval } = chartScales(curve, template, 36, false, 284);
