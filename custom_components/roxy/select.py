@@ -51,6 +51,7 @@ SELECTS: tuple[RoxySelectDescription, ...] = (
 
 
 BEANS = SelectEntityDescription(key="beans", translation_key="beans")
+PROFILE = SelectEntityDescription(key="profile", translation_key="profile")
 GRINDER = SelectEntityDescription(
     key="grinder", translation_key="grinder", entity_category=EntityCategory.CONFIG
 )
@@ -70,6 +71,7 @@ async def async_setup_entry(
         [
             *(RoxySelect(entry.runtime_data, d) for d in SELECTS),
             RoxyBeansSelect(entry.runtime_data, BEANS),
+            RoxyProfileSelect(entry.runtime_data, PROFILE),
             RoxyGrinderSelect(entry.runtime_data, GRINDER),
         ]
     )
@@ -131,6 +133,27 @@ class RoxyBeansSelect(RoxyBaristaEntity, SelectEntity):
     def _names(self) -> dict[str, int]:
         barista = self.coordinator.barista
         return {barista.name(b, self.hass.config.language): b.id for b in barista.beans}
+
+
+class RoxyProfileSelect(RoxyBaristaEntity, SelectEntity):
+    """Brühprofil für die aktuell ausgewählte Sorte."""
+
+    @property
+    def options(self) -> list[str]:
+        return list(self._names)
+
+    @property
+    def current_option(self) -> str:
+        return self.coordinator.barista.profile.label(self.hass.config.language)
+
+    async def async_select_option(self, option: str) -> None:
+        barista = self.coordinator.barista
+        barista.async_select_beans(barista.current.id, self._names[option])
+
+    @property
+    def _names(self) -> dict[str, int]:
+        profiles = self.coordinator.barista.current.profiles
+        return {p.label(self.hass.config.language): p.id for p in profiles}
 
 
 class RoxyGrinderSelect(RoxyBaristaEntity, SelectEntity):

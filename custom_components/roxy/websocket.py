@@ -32,7 +32,10 @@ from .bookoo import shown
 from .const import DOMAIN, MAX_GRIND
 from .coordinator import RoxyCoordinator
 
-LIVE_VALUES = {"time_s": "t", "pressure": "pressure", "flow": "flow", "weight": "weight"}
+LIVE_VALUES = {
+    "time_s": "t", "pressure": "pressure", "flow": "flow", "weight": "weight",
+    "temp": "temp", "temp_target": "temp_target",
+}
 
 _ROAST = vol.Any(None, vol.In([roast.value for roast in Roast]))
 
@@ -208,6 +211,7 @@ class _Feed:
             flow=reading and shown(reading.flow),
             timer=reading and shown(reading.timer),
             battery=reading and reading.battery,
+            **({"retrying": True} if scale and scale.error and not self._coordinator.paused else {}),
         )
 
     def _send_live(self) -> None:
@@ -220,8 +224,12 @@ class _Feed:
         )
         start = 0 if moved else self._sent
         if (new := samples[start:]) or start == 0:
+            used = self._coordinator.barista.started
             self._send(
                 "live",
+                beans=used and used.beans,
+                profile=used and used.profile,
+                grinder=used and used.grinder,
                 reset=start == 0,
                 target=state.weight_target,
                 curve={
@@ -238,6 +246,8 @@ def _describe(barista: Barista, language: str) -> dict[str, Any]:
         "headline": barista.headline(language),
         "text": barista.text(language),
         "current": barista.current.id,
+        "prepared": barista.prepared,
+        "default_dose": barista.setup_of(None).dose_g,
         "grind": barista.grind,
         "grind_step": barista.setup.grind_step,
         "repeat": (shot := barista.repeating) and shot.id,
@@ -260,11 +270,23 @@ def _describe(barista: Barista, language: str) -> dict[str, Any]:
                 "named": beans.name is not None,
                 "roast": beans.roast,
                 "shots": len(barista.shots_with(beans.id)),
-                # die Vorlage zu jeder Mühle, mit der es eine gibt
+                "selected": beans.selected,
+                "profiles": [
+                    {
+                        "id": profile.id,
+                        "name": profile.label(language),
+                        "named": profile.name is not None,
+                        "dose_g": profile.dose_g,
+                        "shots": len(barista.shots_with(beans.id, profile=profile.id)),
+                    }
+                    for profile in beans.profiles
+                ],
+                # die Vorlage zu jedem Profil und jeder Mühle
                 "good": [
                     good.id
+                    for profile in beans.profiles
                     for grinder in barista.grinders
-                    if (good := barista.good_shot(beans.id, grinder.id)) is not None
+                    if (good := barista.good_shot(beans.id, grinder.id, profile.id)) is not None
                 ],
             }
             for beans in barista.beans
@@ -284,6 +306,8 @@ def _describe_shot(barista: Barista, shot: Shot) -> dict[str, Any]:
         "id": shot.id,
         "at": shot.at.isoformat(),
         "beans": shot.beans,
+        "profile": shot.profile,
+        "confirmed": shot.confirmed,
         "taste": shot.taste,
         "strength": shot.strength.name.lower(),
         "grind": shot.grind,
@@ -312,7 +336,7 @@ type _Action = Callable[[Barista, dict[str, Any]], Any]
 
 
 def _command(
-    name: str, schema: dict[Any, Any], policy: str = POLICY_CONTROL
+    name: str, schema: dict[Any, Any], policy: str = POLICY_CONTROL, *, persist: bool = False
 ) -> Callable[[_Action], Callable[..., None]]:
     """Befehl an den Barista einer Maschine."""
 
@@ -320,8 +344,10 @@ def _command(
         @websocket_api.websocket_command(
             {vol.Required("type"): f"{DOMAIN}/{name}", vol.Required("entry_id"): str, **schema}
         )
-        @callback
-        def handle(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
+        @websocket_api.async_response
+        async def handle(
+            hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]
+        ) -> None:
             if (coordinator := _coordinator(hass, msg["entry_id"])) is None:
                 connection.send_error(msg["id"], "not_ready", "Roxy is not ready")
                 return
@@ -329,9 +355,11 @@ def _command(
                 raise Unauthorized
             try:
                 result = action(coordinator.barista, msg)
+                if persist:
+                    await coordinator.barista.async_save()
             except KeyError:
                 connection.send_error(
-                    msg["id"], websocket_api.ERR_NOT_FOUND, "Unknown shot or beans"
+                    msg["id"], websocket_api.ERR_NOT_FOUND, "Unknown shot, beans, profile or grinder"
                 )
             except NameTaken as err:
                 connection.send_error(msg["id"], "name_taken", str(err))
@@ -365,9 +393,16 @@ def _release(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, A
     connection.send_result(msg["id"])
 
 
-_SHOT = {vol.Required("shot"): int}
-_BEANS = {vol.Required("beans"): int}
-_GRINDER = {vol.Required("grinder"): int}
+def _positive_id(value: object) -> int:
+    if type(value) is not int or value < 1:
+        raise vol.Invalid("Expected a positive ID")
+    return value
+
+
+_SHOT = {vol.Required("shot"): _positive_id}
+_BEANS = {vol.Required("beans"): _positive_id}
+_PROFILE = {**_BEANS, vol.Required("profile"): _positive_id}
+_GRINDER = {vol.Required("grinder"): _positive_id}
 _GRIND = vol.All(vol.Coerce(float), vol.Range(0, MAX_GRIND))
 _TEXT = vol.Any(None, str)
 _MILL = {
@@ -384,7 +419,11 @@ def _shot(barista: Barista, msg: dict[str, Any]) -> dict[str, Any]:
     return {
         "headline": barista.headline_on(shot, msg["language"]),
         "text": barista.text_on(shot, msg["language"], ask=False),
-        "curve": shot.curve,
+        # Früher blieb nur die Solltemperatur der Hauptstufe erhalten.
+        "curve": {
+            "temp_target": [shot.metrics.target_temp_c] * len(shot.curve["time_s"]),
+            **shot.curve,
+        },
     }
 
 
@@ -408,6 +447,11 @@ def _move_shot(barista: Barista, msg: dict[str, Any]) -> None:
     barista.async_move_shot(msg["shot"], msg["beans"])
 
 
+@_command("shot/assign", {**_SHOT, **_PROFILE}, persist=True)
+def _assign_shot(barista: Barista, msg: dict[str, Any]) -> None:
+    barista.async_assign_shot(msg["shot"], msg["beans"], msg["profile"])
+
+
 @_command("shot/delete", _SHOT)
 def _delete_shot(barista: Barista, msg: dict[str, Any]) -> None:
     barista.async_delete_shot(msg["shot"])
@@ -420,17 +464,19 @@ def _delete_shot(barista: Barista, msg: dict[str, Any]) -> None:
         vol.Optional("saved"): bool,
         vol.Optional("name"): _TEXT,
         vol.Optional("note"): _TEXT,
-        vol.Optional("beans"): int,
-        vol.Optional("grinder"): int,
+        vol.Optional("beans"): _positive_id,
+        vol.Optional("profile"): _positive_id,
+        vol.Optional("grinder"): _positive_id,
         vol.Optional("grind"): vol.Any(None, _GRIND),
     },
+    persist=True,
 )
 def _update_shot(barista: Barista, msg: dict[str, Any]) -> None:
-    keys = ("saved", "name", "note", "beans", "grinder", "grind")
+    keys = ("saved", "name", "note", "beans", "profile", "grinder", "grind")
     barista.async_update_shot(msg["shot"], **{key: msg[key] for key in keys if key in msg})
 
 
-@_command("shot/repeat", {vol.Required("shot"): vol.Any(None, int)})
+@_command("shot/repeat", {vol.Required("shot"): vol.Any(None, _positive_id)})
 def _repeat_shot(barista: Barista, msg: dict[str, Any]) -> None:
     barista.async_repeat(msg["shot"])
 
@@ -470,9 +516,27 @@ def _add_beans(barista: Barista, msg: dict[str, Any]) -> None:
     barista.async_new_beans(msg.get("name"), roast and Roast(roast))
 
 
-@_command("beans/select", _BEANS)
+@_command("beans/select", {**_BEANS, vol.Optional("profile"): _positive_id})
 def _select_beans(barista: Barista, msg: dict[str, Any]) -> None:
-    barista.async_select_beans(msg["beans"])
+    barista.async_select_beans(msg["beans"], msg.get("profile"))
+
+
+@_command(
+    "profile/set",
+    {
+        **_BEANS,
+        vol.Optional("profile"): _positive_id,
+        vol.Required("name"): vol.All(str, vol.Strip, vol.Length(min=1, max=40)),
+        vol.Required("dose_g"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(5, 40))),
+    },
+)
+def _set_profile(barista: Barista, msg: dict[str, Any]) -> None:
+    barista.async_set_profile(msg["beans"], msg["name"], msg["dose_g"], msg.get("profile"))
+
+
+@_command("profile/delete", _PROFILE)
+def _delete_profile(barista: Barista, msg: dict[str, Any]) -> None:
+    barista.async_delete_profile(msg["beans"], msg["profile"])
 
 
 @_command("beans/update", {**_BEANS, vol.Optional("name"): str, vol.Optional("roast"): _ROAST})
@@ -489,7 +553,8 @@ def _delete_beans(barista: Barista, msg: dict[str, Any]) -> None:
 
 
 _COMMANDS = (
-    _subscribe, _release, _shot, _rate, _move_shot, _delete_shot, _grind,
+    _subscribe, _release, _shot, _rate, _move_shot, _assign_shot, _delete_shot, _grind,
+    _set_profile, _delete_profile,
     _add_beans, _select_beans, _update_beans, _delete_beans, _update_shot, _repeat_shot,
     _add_grinder, _select_grinder, _update_grinder, _delete_grinder,
 )

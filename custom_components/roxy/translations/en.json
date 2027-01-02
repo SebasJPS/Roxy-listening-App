@@ -150,6 +150,9 @@
           "dark": "Dark"
         }
       },
+      "profile": {
+        "name": "Brew profile"
+      },
       "grinder": {
         "name": "Grinder"
       }

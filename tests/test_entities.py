@@ -267,7 +267,7 @@ async def test_every_entity_is_translated(
         translation = texts[entity.domain][entity.translation_key]
         assert translation["name"]
         options = (entity.capabilities or {}).get("options")
-        if options and entity.translation_key not in ("beans", "grinder"):  # Namen vergibt der Besitzer
+        if options and entity.translation_key not in ("beans", "profile", "grinder"):  # Namen vergibt der Besitzer
             assert set(translation["state"]) == set(options), entity.entity_id
 
 
@@ -291,3 +291,19 @@ async def test_diagnostics_leave_out_notes(hass: HomeAssistant, roxy: SimpleName
     data = await async_get_config_entry_diagnostics(hass, roxy.entry)
     assert "Oma" not in json.dumps(data, default=str)
     assert roxy.entry.runtime_data.barista.shots[0].note == "für Oma"
+
+
+async def test_profile_options_follow_the_selected_beans(
+    hass: HomeAssistant, roxy: SimpleNamespace
+) -> None:
+    profile = "select.roxy_espresso_brew_profile"
+    barista = roxy.entry.runtime_data.barista
+    barista.async_set_grind(12)
+    barista.async_set_profile(1, "Crème", 15)
+    assert hass.states.get(profile).attributes["options"] == ["Default", "Crème"]
+    assert _state(hass, profile) == "Crème"
+    assert _state(hass, GRIND) == STATE_UNKNOWN
+    await _select(hass, profile, "Default")
+    assert float(_state(hass, GRIND)) == 12
+    barista.async_new_beans("Kenia")
+    assert hass.states.get(profile).attributes["options"] == ["Default"]

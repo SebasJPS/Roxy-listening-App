@@ -75,7 +75,13 @@ async def test_before_the_first_shot(card: Card) -> None:
     barista = card.state["barista"]
     assert (barista["shots"], barista["headline"], barista["text"]) == ([], None, None)
     assert barista["beans"] == [
-        {"id": 1, "name": "Bohnen 1", "named": False, "roast": None, "shots": 0, "good": []}
+        {
+            "id": 1, "name": "Bohnen 1", "named": False, "roast": None, "shots": 0, "good": [],
+            "selected": 1,
+            "profiles": [
+                {"id": 1, "name": "Standard", "named": False, "dose_g": None, "shots": 0}
+            ],
+        }
     ]
     assert (barista["current"], barista["grind"], barista["grind_step"]) == (1, None, 1.0)
     assert card.state["machine"]["connected"] is True
@@ -105,6 +111,8 @@ async def test_shot_appears(hass: HomeAssistant, roxy: SimpleNamespace, card: Ca
         "id": 1,
         "at": shot["at"],
         "beans": 1,
+        "profile": 1,
+        "confirmed": False,
         "taste": None,
         "strength": "normal",
         "grind": None,
@@ -177,7 +185,7 @@ async def test_shot_details(hass: HomeAssistant, roxy: SimpleNamespace, card: Ca
     details = (await card.call("shot", entry_id=entry_id, shot=1, language="en"))["result"]
     assert details["headline"] == "Grind is right"
     assert details["text"].startswith("The grind is right: 6.4 bar")
-    assert set(details["curve"]) == {"time_s", "pressure", "flow", "weight", "temp"}
+    assert set(details["curve"]) == {"time_s", "pressure", "flow", "weight", "temp", "temp_target"}
 
 
 async def test_rating(hass: HomeAssistant, roxy: SimpleNamespace, card: Card) -> None:
@@ -411,3 +419,115 @@ async def test_room(hass: HomeAssistant, roxy: SimpleNamespace, card: Card) -> N
     await card.sync()
     assert card.state["room"]["humidity"] == 70
     assert "Die Luft ist jetzt feuchter" in card.state["barista"]["text"]
+
+
+async def test_one_tap_assignment_and_save_of_an_earlier_shot(
+    hass: HomeAssistant, roxy: SimpleNamespace, card: Card, hass_storage: dict[str, Any]
+) -> None:
+    await card.change("beans/add", name="Brasil")
+    await card.change("profile/set", beans=1, profile=1, name="Espresso", dose_g=18)
+    await card.change("grind", value=11)
+    state = await card.change("profile/set", beans=1, name="Café Crème", dose_g=15)
+    assert state["beans"][0]["selected"] == 2 and state["prepared"]
+    await card.change("grind", value=16)
+    await _brew(hass, roxy, card, FITS)
+    await _brew(hass, roxy, card, COARSE)
+    await _brew(hass, roxy, card, FITS)
+    assert [s["confirmed"] for s in card.state["barista"]["shots"]] == [False, False, True]
+    await card.change("shot/update", shot=2, saved=True, name="Mittag", note="Süß")
+    key = f"roxy.{roxy.entry.entry_id}"
+    assert hass_storage[key]["data"]["shots"][1]["note"] == "Süß"
+    await card.change("shot/assign", shot=2, beans=1, profile=1)
+    state = await card.change("shot/assign", shot=3, beans=1, profile=2)
+    assert (state["grind"], state["prepared"]) == (16, False)
+    last, earlier, first = state["shots"]
+    assert last["confirmed"] and earlier["confirmed"]
+    assert last["profile"] == first["profile"] == 2 and not last["saved"]
+    assert (earlier["profile"], earlier["grind"], earlier["dose"]) == (1, 11, 18)
+    assert earlier["name"] == "Mittag" and earlier["saved"] and earlier["note"] == "Süß"
+    assert hass_storage[key]["data"]["shots"][1]["profile"] == 1
+    # Veraltete zweite Karte darf eine bestätigte Wahl nicht überschreiben.
+    answer = await card.call(
+        "shot/assign", entry_id=roxy.entry.entry_id, shot=2, beans=1, profile=2
+    )
+    assert not answer["success"]
+    assert await hass.config_entries.async_reload(roxy.entry.entry_id)
+    await card.sync()
+    assert card.state["barista"]["shots"] == state["shots"]
+
+
+async def test_start_of_shot_fixes_the_selection_even_during_finalization(
+    hass: HomeAssistant, roxy: SimpleNamespace, card: Card
+) -> None:
+    await card.change("beans/add", name="Kenia")
+    await card.change("grind", value=12)
+    await _brew(hass, roxy, card, pump_run(0.1))  # Spülen zählt nicht
+    assert card.state["barista"]["prepared"]
+    for line in FITS[:3]:
+        roxy.clients[0].send(line)
+    await card.change("beans/add", name="Brasil")
+    await card.change("grind", value=10)
+    for line in FITS[3:]:
+        roxy.clients[0].send(line)
+    state = await card.change("profile/set", beans=2, name="Crème", dose_g=15)
+    assert not state["shots"]
+    await advance(hass, 5)
+    await card.sync()
+    assert card.live[-1]["beans"] == 1
+    state = card.state["barista"]
+    shot = state["shots"][0]
+    assert (shot["beans"], shot["grind"], shot["confirmed"]) == (1, 12, True)
+    assert state["prepared"] and state["current"] == 2
+    await _brew(hass, roxy, card, FITS)
+    second = card.state["barista"]["shots"][0]
+    assert (second["beans"], second["profile"], second["dose"]) == (2, 2, 15)
+    assert second["confirmed"] and not card.state["barista"]["prepared"]
+    # Dieselbe Wahl antippen gilt ebenfalls für genau eine weitere Tasse.
+    await card.change("beans/select", beans=2, profile=2)
+    await _brew(hass, roxy, card, FITS)
+    assert card.state["barista"]["shots"][0]["confirmed"]
+
+
+async def test_profile_selection_and_corrections(
+    hass: HomeAssistant, roxy: SimpleNamespace, card: Card
+) -> None:
+    await card.change("profile/set", beans=1, name="Crème", dose_g=15)
+    await _brew(hass, roxy, card, FITS)
+    await card.change("rate", shot=1, taste="good")
+    await card.change("beans/select", beans=1, profile=1)
+    await _brew(hass, roxy, card, COARSE)
+    state = await card.change("rate", shot=2, taste="good")
+    assert set(state["beans"][0]["good"]) == {1, 2}
+    state = await card.change("shot/update", shot=2, beans=1, profile=2, saved=True)
+    assert state["shots"][0]["dose"] == 15
+    assert state["beans"][0]["good"] == [2]
+    await card.change("profile/delete", beans=1, profile=1)
+    for command, args, expected in (
+        ("beans/select", {"profile": 1}, "not_found"),
+        ("profile/delete", {"profile": 2}, "not_found"),
+        ("profile/set", {"name": "  cRèMe ", "dose_g": 18}, "name_taken"),
+        ("profile/set", {"name": "Test", "dose_g": 0}, "invalid_format"),
+        ("profile/set", {"name": "   ", "dose_g": None}, "invalid_format"),
+        ("shot/assign", {"shot": True, "profile": 2}, "invalid_format"),
+    ):
+        result = await card.call(command, entry_id=roxy.entry.entry_id, beans=1, **args)
+        assert result["error"]["code"] == expected
+
+
+async def test_temperature_and_changing_targets_live_and_in_history(
+    hass: HomeAssistant, roxy: SimpleNamespace, card: Card
+) -> None:
+    lines = FITS[:10] + pump_run(7, temp=95)[10:]
+    await _brew(hass, roxy, card, lines)
+    details = await card.call("shot", entry_id=roxy.entry.entry_id, shot=1, language="de")
+    curve = details["result"]["curve"]
+    for key in ("temp", "temp_target"):
+        assert [v for event in card.live for v in event["curve"][key]] == curve[key]
+        assert len(curve[key]) == len(curve["time_s"])
+    assert curve["temp"] == [91.5] * 10 + [94.5] * 16
+    assert curve["temp_target"] == [92] * 10 + [95] * 16
+    # Bei früheren Aufzeichnungen gibt es nur den Sollwert der Hauptstufe.
+    roxy.entry.runtime_data.barista.shot(1).curve.pop("temp_target")
+    legacy = await card.call("shot", entry_id=roxy.entry.entry_id, shot=1, language="de")
+    assert legacy["result"]["curve"]["temp"] == curve["temp"]
+    assert legacy["result"]["curve"]["temp_target"] == [95] * 26

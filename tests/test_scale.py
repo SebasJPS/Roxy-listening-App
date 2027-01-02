@@ -477,3 +477,109 @@ async def test_german_names(hass: HomeAssistant) -> None:
     finally:
         for p in patches:
             p.stop()
+
+
+async def test_invalid_messages_do_not_keep_an_old_weight_alive(
+    hass: HomeAssistant, scale: SimpleNamespace
+) -> None:
+    """Eine tote Verbindung blockiert oft auch die nächste Bluetooth-Meldung."""
+    await _until(_is(hass, CONNECTED, "on"))
+    with patch(f"{SCALE}.SCALE_SILENCE_S", 0.04):
+        scale.clients[0].drop()
+        await _until(lambda: len(scale.clients) == 2 and scale.clients[-1].notify)
+        client = scale.clients[-1]
+        scale.on = False
+        client.show(28)
+        async with asyncio.timeout(1):
+            while not client.released:
+                client.show(kind=0x0F)
+                await asyncio.sleep(0.005)
+        assert _is(hass, WEIGHT, "unavailable")()
+        assert hass.states.get(CONNECTED).attributes["error"]
+        assert scale.attempts == 2
+        scale.on = True
+        await _until(_is(hass, CONNECTED, "on"))
+        scale.clients[-1].show(4)
+        client.show(29)  # Nachzügler der getrennten Waage
+        assert _is(hass, WEIGHT, "4.0")()
+        assert hass.states.get(CONNECTED).attributes["error"] is None
+
+
+async def test_a_valid_reading_during_grace_avoids_reconnect(
+    hass: HomeAssistant, scale: SimpleNamespace
+) -> None:
+    await _until(_is(hass, CONNECTED, "on"))
+    with patch(f"{SCALE}.SCALE_SILENCE_S", 0.05):
+        scale.clients[0].drop()
+        await _until(lambda: len(scale.clients) == 2 and scale.clients[-1].notify)
+        scale.on = False
+        client = scale.clients[-1]
+        client.show(28)
+        await _until(_is(hass, WEIGHT, "unknown"))
+        client.show(31)
+        assert _is(hass, WEIGHT, "31.0")()
+        assert not client.released
+        assert hass.states.get(CONNECTED).attributes["error"] is None
+
+
+async def test_connect_timeout_keeps_a_signal_seen_during_backoff(
+    hass: HomeAssistant, scale: SimpleNamespace
+) -> None:
+    await _until(_is(hass, CONNECTED, "on"))
+    scale.wait = asyncio.Event()
+    with patch(f"{SCALE}.SUBSCRIBE_TIMEOUT_S", 0.02), patch(f"{SCALE}.RECONNECT_MIN_S", 0.05):
+        scale.clients[0].drop()
+        await _until(lambda: scale.attempts == 2)
+        await _until(lambda: hass.states.get(CONNECTED).attributes["error"])
+        scale.on = False
+        scale.seen = time.monotonic()  # nur ein einziges neues Signal
+        scale.wait.set()
+        await _until(_is(hass, CONNECTED, "on"))
+    assert scale.attempts == 3
+
+
+async def test_release_cancels_stalled_subscription(
+    hass: HomeAssistant, scale: SimpleNamespace
+) -> None:
+    await _until(_is(hass, CONNECTED, "on"))
+    subscribing = asyncio.Event()
+
+    async def hang(*args: Any) -> None:
+        subscribing.set()
+        await asyncio.Event().wait()
+
+    with patch.object(FakeScale, "start_notify", hang):
+        scale.clients[0].drop()
+        await _until(subscribing.is_set)
+        scale.entry.runtime_data.async_pause()
+        await _until(lambda: scale.clients[-1].released)
+        assert _is(hass, CONNECTED, "off")()
+    scale.entry.runtime_data.async_resume()
+    await _until(_is(hass, CONNECTED, "on"))
+
+
+async def test_stalled_cache_clear_does_not_block_recovery(
+    hass: HomeAssistant, scale: SimpleNamespace
+) -> None:
+    await _until(_is(hass, CONNECTED, "on"))
+    original = FakeScale.start_notify
+    blocked = asyncio.Event()
+
+    async def fail_once(self: FakeScale, uuid: str, cb: Callable) -> None:
+        if not blocked.is_set():
+            raise BleakError("stale")
+        await original(self, uuid, cb)
+
+    async def hang(self: FakeScale) -> None:
+        blocked.set()
+        await asyncio.Event().wait()
+
+    with (
+        patch("custom_components.roxy.ble.DISCONNECT_TIMEOUT_S", 0.03),
+        patch.object(FakeScale, "start_notify", fail_once),
+        patch.object(FakeScale, "clear_cache", hang),
+    ):
+        scale.clients[0].drop()
+        await _until(blocked.is_set)
+        await _until(_is(hass, CONNECTED, "on"))
+        assert scale.clients[1].released

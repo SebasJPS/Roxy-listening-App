@@ -74,6 +74,7 @@ class RoxyDisplay(RoxyEntity, BinarySensorEntity):
         coordinator, language = self.coordinator, self.hass.config.language
         barista, state = coordinator.barista, coordinator.state
         shot = _shown(barista)
+        used = barista.started if state.brewing else None
         rateable = shot if not state.brewing and shot is barista.last_shot else None
         return {
             "phase": _phase(coordinator),
@@ -82,7 +83,11 @@ class RoxyDisplay(RoxyEntity, BinarySensorEntity):
             **(self._live() if state.brewing else _result(barista, shot)),
             "headline": chunks(_spoken_arrow(barista.headline(language), language)),
             "advice": chunks(_spoken_arrow(barista.text(language), language)),
-            "beans": barista.name(barista.current, language),
+            "beans": barista.combination(
+                used.beans if used else barista.current.id,
+                used.profile if used else barista.profile.id,
+                language,
+            ),
             # ID und Geschmack gemeinsam liefern, auch wenn das Auswahlfeld schon weiter ist.
             "may_rate": rateable is not None,
             "shot_id": rateable.id if rateable else None,
@@ -91,7 +96,8 @@ class RoxyDisplay(RoxyEntity, BinarySensorEntity):
 
     def _live(self) -> dict[str, Any]:
         state, barista = self.coordinator.state, self.coordinator.barista
-        good = barista.good_shot(barista.current.id, barista.grinder.id)
+        used = barista.started
+        good = barista.good_shot(used.beans, used.grinder, used.profile) if used else None
         return {
             "seconds": round(state.shot_time_s, 1),
             "pressure": round(state.pressure, 1),
@@ -122,7 +128,7 @@ def _phase(coordinator: RoxyCoordinator) -> str:
 
 def _shown(barista: Barista) -> Shot | None:
     """Wie auf der Karte: der letzte Bezug mit den Bohnen, die gerade in der Mühle sind."""
-    shots = barista.shots_with(barista.current.id)
+    shots = barista.shots_with(barista.current.id, profile=barista.profile.id)
     return shots[-1] if shots else None
 
 
@@ -133,7 +139,7 @@ def _result(barista: Barista, shot: Shot | None) -> dict[str, Any]:
         )
         return {**nothing, **_curves([], [], None)}
     metrics = shot.metrics
-    good = barista.good_shot(shot.beans, shot.grinder)
+    good = barista.good_shot(shot.beans, shot.grinder, shot.profile)
     return {
         "seconds": round(metrics.duration_s, 1),
         "pressure": round(metrics.pressure_bar, 1),

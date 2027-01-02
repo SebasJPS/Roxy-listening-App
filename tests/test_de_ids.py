@@ -20,6 +20,7 @@ async def test_german_ids(hass: HomeAssistant) -> None:
                     "select.roxy_espresso_rostung", "number.roxy_espresso_mahlgrad",
                     "button.roxy_espresso_neue_bohnen", "select.roxy_espresso_bohnen",
                     "text.roxy_espresso_name_der_bohnen", "select.roxy_espresso_muhle",
+                    "select.roxy_espresso_bruhprofil",
                     "sensor.roxy_espresso_verbindungsstatus"]:
             assert eid in ids, eid
         assert await hass.config_entries.async_unload(entry.entry_id)

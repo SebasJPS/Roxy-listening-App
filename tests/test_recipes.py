@@ -342,3 +342,112 @@ async def test_takes_over_the_data_of_older_versions(
     assert after.grind == 11  # so steht die Mühle
     after.async_select_beans(1)
     assert after.headline("de") == "So lassen"
+
+
+def test_profiles_have_independent_recipes_and_references(barista: Barista) -> None:
+    barista.async_new_beans("Brasil")
+    barista.async_set_profile(1, "Espresso", 18, profile=1)
+    barista.async_set_grind(11)
+    brew(barista, FITS)
+    rate(barista, Taste.GOOD)
+    barista.async_set_profile(1, "Café Crème", 15)
+    assert barista.history == []
+    assert barista.good_shot(1) is None
+    assert "Café Crème" in barista.recall("de")
+    barista.async_set_grind(16)
+    brew(barista, COARSE)
+    assert barista.advice.last_good is None
+    rate(barista, Taste.GOOD)
+    assert barista.good_shot(1).id == 2
+    barista.async_set_profile(1, "Ristretto", 17.5)
+    brew(barista, FITS)
+    barista.async_select_beans(1, profile=1)
+    assert (barista.grind, barista.setup.dose_g) == (11, 18)
+    assert barista.good_shot(1).id == 1
+    assert len(barista.history) == 1
+    barista.async_repeat(2)
+    assert (barista.profile.name, barista.grind, barista.setup.dose_g) == ("Café Crème", 16, 15)
+    assert "Café Crème" in barista.text("de")
+    barista.async_set_profile(1, "Crème", 16, profile=2)
+    assert barista.brew(barista.shot(2)).setup.dose_g == 15
+    assert barista.shot(3).dose_g == 17.5
+    barista.async_new_beans("Kenia")
+    barista.async_select_beans(1)
+    assert (barista.profile.name, barista.grind) == ("Crème", 16)
+
+
+def test_profile_grinders_and_history_survive_trimming(barista: Barista) -> None:
+    barista.async_set_grind(10)
+    brew(barista, FITS)
+    rate(barista, Taste.GOOD)
+    brew(barista, FITS)
+    barista.async_set_profile(1, "Crème", None)
+    grinder = barista.async_new_grinder("Niche")
+    barista.async_set_grind(30)
+    for _ in range(110):
+        brew(barista, COARSE)
+    assert barista.shot(1).taste == Taste.GOOD
+    assert barista.shot(2).profile == 1
+    barista.async_select_beans(1, 1)
+    assert (barista.grinder.id, barista.grind) == (1, 10)
+    barista.async_select_beans(1, 2)
+    assert (barista.grinder.id, barista.grind) == (grinder.id, 30)
+    barista.async_delete_grinder(grinder.id)
+    assert not barista.profile.grinds
+
+
+def test_only_empty_profiles_can_be_removed(barista: Barista) -> None:
+    brew(barista, FITS)
+    barista.async_set_profile(1, " Filter ", 15)
+    with pytest.raises(NameTaken):
+        barista.async_set_profile(1, "FILTER", None)
+    with pytest.raises(KeyError):
+        barista.async_delete_profile(1, 1)
+    with pytest.raises(KeyError):
+        barista.async_update_shot(1, profile=9)
+    assert barista.shot(1).profile == 1
+    barista.async_delete_profile(1, 2)
+    assert barista.profile.id == 1 and not barista.prepared
+    assert len(barista.current.profiles) == 1
+
+
+async def test_migrates_existing_grinds_and_keeps_pending_shots(
+    hass: HomeAssistant, hass_storage: dict[str, Any], entry: MockConfigEntry, barista: Barista
+) -> None:
+    barista.async_set_grind(11)
+    brew(barista, FITS)
+    barista.async_update_shot(1, saved=True, note="alt")
+    old = barista.as_dict()
+    old.pop("prepared")
+    old["beans"][0] = dict(id=1, name="Brasil", roast=None, grinds={"1": 11})
+    for key in ("profile", "confirmed"):
+        old["shots"][0].pop(key)
+    key = f"roxy.{entry.entry_id}"
+    hass_storage[key] = {"version": 1, "minor_version": 1, "key": key, "data": old}
+    barista = Barista(hass, entry)
+    await barista.async_load()
+    assert barista.shot(1).confirmed and barista.shot(1).note == "alt"
+    assert barista.grind == 11 and not barista.prepared
+    barista.async_set_profile(1, "Crème", 15)
+    barista.async_set_grind(22)
+    brew(barista, COARSE)
+    brew(barista, FITS)
+    after = await _restarted(hass, entry, barista)
+    assert [s.confirmed for s in after.shots] == [True, True, False]
+    assert (after.profile.id, after.grind) == (2, 22)
+    after.async_assign_shot(3, 1, 1)
+    assert after.shot(3).confirmed and after.shot(3).grind == 11
+    assert after.shot(1).saved
+
+
+def test_moving_a_shot_does_not_replace_a_known_grind(barista: Barista) -> None:
+    barista.async_set_grind(11)
+    brew(barista, FITS)
+    barista.async_set_profile(1, "Crème", 15)
+    barista.async_set_grind(16)
+    brew(barista, FITS)
+    barista.async_update_shot(2, profile=1)
+    assert barista.shot(2).grind == 16  # so gemahlen
+    assert (barista.profile.id, barista.grind) == (1, 11)  # so im Zielprofil gemerkt
+    barista.async_select_beans(1, 2)
+    assert barista.grind == 16
