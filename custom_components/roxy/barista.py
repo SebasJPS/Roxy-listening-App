@@ -222,6 +222,7 @@ class Barista:
         self._notice = (0, 0)  # was am Raum anders ist, damit die Texte rechtzeitig wechseln
         self._next_shot = 1
         self._prepared: object | None = None  # Marke für genau eine ausdrückliche Vorauswahl
+        self._assignment: tuple[Shot, Shot] | None = None  # vor und nach der letzten Direktwahl
         self.started: Selection | None = None
         # Rückmeldung, bevor es überhaupt einen Bezug gibt
         self._taste: Taste | None = None
@@ -637,18 +638,50 @@ class Barista:
         shot = self.shot(shot_id)
         profile = self._beans(beans_id).profile(profile_id)
         if (shot.beans, shot.profile) == (beans_id, profile_id):
-            self.async_update_shot(shot_id, confirmed=True)
+            if not shot.confirmed:
+                self.async_update_shot(shot_id, confirmed=True, remember=True)
             return
         if shot.confirmed:
             raise KeyError(shot_id)  # eine andere Karte hat schon zugeordnet
         grinder = self._last_grinder(beans_id, profile_id) or shot.grinder or self._grinder
         self.async_update_shot(
             shot_id, beans=beans_id, profile=profile_id, grinder=grinder,
-            grind=profile.grinds.get(grinder),
+            grind=profile.grinds.get(grinder), remember=True,
         )
 
+    @property
+    def undoable(self) -> int | None:
+        """Nur die unveränderte Direktwahl kann zurückgenommen werden."""
+        if self._assignment is None:
+            return None
+        original, assigned = self._assignment
+        try:
+            self._beans(original.beans).profile(original.profile)
+            if original.grinder is not None:
+                self._mill(original.grinder)
+            if self.shot(assigned.id) is assigned:
+                return assigned.id
+        except KeyError:
+            pass
+        return None
+
     @callback
-    def async_update_shot(self, shot_id: int, **changes: Any) -> None:
+    def async_undo_assignment(self, shot_id: int) -> None:
+        if self._assignment is None or self.undoable != shot_id:
+            raise KeyError(shot_id)
+        original, assigned = self._assignment
+        self._assignment = None
+        if (
+            assigned is self.last_shot and not self._moved_on
+            and not self.prepared and self.started is None
+            and _made_with(original) != _made_with(assigned)
+        ):
+            self._correct(assigned, original, grind_changed=False)
+        self.shots[self._index(shot_id)] = original
+        self._async_changed()
+
+    @callback
+    def async_update_shot(self, shot_id: int, *, remember: bool = False, **changes: Any) -> None:
         """Bezug speichern, benennen, eine Notiz dazu schreiben oder berichtigen, womit er lief."""
         index = self._index(shot_id)
         before = self.shots[index]
@@ -678,6 +711,8 @@ class Barista:
             ):
                 self._correct(before, after, grind_changed="grind" in changes)
         self.shots[index] = after
+        if remember:
+            self._assignment = (before, after)
         self._async_changed()
 
     def _correct(self, before: Shot, after: Shot, *, grind_changed: bool) -> None:

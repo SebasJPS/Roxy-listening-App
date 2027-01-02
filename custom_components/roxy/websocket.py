@@ -247,6 +247,7 @@ def _describe(barista: Barista, language: str) -> dict[str, Any]:
         "text": barista.text(language),
         "current": barista.current.id,
         "prepared": barista.prepared,
+        "undoable": barista.undoable,
         "default_dose": barista.setup_of(None).dose_g,
         "grind": barista.grind,
         "grind_step": barista.setup.grind_step,
@@ -295,6 +296,14 @@ def _describe(barista: Barista, language: str) -> dict[str, Any]:
     }
 
 
+def _temperature_preview(shot: Shot) -> list[float]:
+    """Kleine Verlaufsgrafik, ohne für jede Zeile die ganze Kurve abzurufen."""
+    values = shot.curve.get("temp", [])
+    if len(values) <= 20:
+        return values
+    return [values[round(i * (len(values) - 1) / 19)] for i in range(20)]
+
+
 def _describe_shot(barista: Barista, shot: Shot) -> dict[str, Any]:
     brew = barista.brew(shot)
     m, dose = shot.metrics, brew.setup.dose_g
@@ -317,6 +326,8 @@ def _describe_shot(barista: Barista, shot: Shot) -> dict[str, Any]:
         "target": round(m.target_weight_g, 1),
         "ratio": round(m.weight_g / dose, 2),
         "temp": round(m.target_temp_c, 1),
+        "brew_temp": round(m.brew_temp_c, 1),
+        "temp_preview": _temperature_preview(shot),
         "pressure": round(m.pressure_bar, 1),
         "flow": round(m.flow_ml_s, 1),
         "good_range": {"measure": measure, "from": low, "to": high},
@@ -452,6 +463,11 @@ def _assign_shot(barista: Barista, msg: dict[str, Any]) -> None:
     barista.async_assign_shot(msg["shot"], msg["beans"], msg["profile"])
 
 
+@_command("shot/undo", _SHOT, persist=True)
+def _undo_assignment(barista: Barista, msg: dict[str, Any]) -> None:
+    barista.async_undo_assignment(msg["shot"])
+
+
 @_command("shot/delete", _SHOT)
 def _delete_shot(barista: Barista, msg: dict[str, Any]) -> None:
     barista.async_delete_shot(msg["shot"])
@@ -553,7 +569,7 @@ def _delete_beans(barista: Barista, msg: dict[str, Any]) -> None:
 
 
 _COMMANDS = (
-    _subscribe, _release, _shot, _rate, _move_shot, _assign_shot, _delete_shot, _grind,
+    _subscribe, _release, _shot, _rate, _move_shot, _assign_shot, _undo_assignment, _delete_shot, _grind,
     _set_profile, _delete_profile,
     _add_beans, _select_beans, _update_beans, _delete_beans, _update_shot, _repeat_shot,
     _add_grinder, _select_grinder, _update_grinder, _delete_grinder,
