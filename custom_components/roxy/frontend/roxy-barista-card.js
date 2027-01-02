@@ -7,6 +7,33 @@
 
 const TEXTS = {
   de: {
+    shot: "Bezug",
+    pair: "Bohne & Profil",
+    connections: "Verbindungen",
+    recent: "Zuletzt verwendet",
+    alternative: "Alternativen mit einem Tipp",
+    prepareNext: "Für nächsten Bezug wählen",
+    cancelNext: "Vorauswahl aufheben",
+    assigned: "Zugeordnet",
+    undo: "Rückgängig",
+    allChoices: "Weitere Kombinationen",
+    tasteMore: "Mehr",
+    less: "Weniger",
+    ask: "Wie schmeckt’s?",
+    curveMode: "Kurven anordnen",
+    pairMode: "Geteilt",
+    allMode: "Gemeinsam",
+    axis: "Skala links",
+    goal: "Soll",
+    weight: "Gewicht",
+    temperature: "Temperatur",
+    avgTemp: "Ø Temp.",
+    avgPressure: "Druck der Hauptstufe",
+    compare: "Vorlage einblenden",
+    goalWeight: "Zielgewicht",
+    emptyHistory: "Noch keine Bezüge im Verlauf.",
+    nameAndNote: "Name & Notiz",
+    liveHint: "Während des Bezugs siehst du die Livekurven.",
     off: "Aus oder nicht erreichbar",
     connecting: "Verbindet",
     noConnection: "Keine Verbindung",
@@ -68,6 +95,8 @@ const TEXTS = {
     ratio: "Verhältnis",
     pressure: "Druck",
     brewTemp: "Brühtemperatur",
+    meanTemp: "Mittlere Brühtemperatur der Hauptstufe",
+    noTemp: "Für diesen Bezug fehlen Temperaturmesswerte.",
     flow: "Fluss",
     dose: "Sieb",
     template: "Vorlage",
@@ -122,6 +151,33 @@ const TEXTS = {
     menu: "Menü öffnen",
   },
   en: {
+    shot: "Shot",
+    pair: "Beans & profile",
+    connections: "Connections",
+    recent: "Last used",
+    alternative: "Or assign in one tap",
+    prepareNext: "Select for next shot",
+    cancelNext: "Clear selection",
+    assigned: "Assigned",
+    undo: "Undo",
+    allChoices: "More combinations",
+    tasteMore: "More",
+    less: "Less",
+    ask: "How did it taste?",
+    curveMode: "Chart layout",
+    pairMode: "Split",
+    allMode: "Together",
+    axis: "Left axis",
+    goal: "Target",
+    weight: "Weight",
+    temperature: "Temperature",
+    avgTemp: "Avg. temp.",
+    avgPressure: "Main stage pressure",
+    compare: "Show reference",
+    goalWeight: "Target weight",
+    emptyHistory: "No shots in your history yet.",
+    nameAndNote: "Name & note",
+    liveHint: "The live chart is shown while brewing.",
     off: "Off or out of reach",
     connecting: "Connecting",
     noConnection: "No connection",
@@ -183,6 +239,8 @@ const TEXTS = {
     ratio: "Ratio",
     pressure: "Pressure",
     brewTemp: "Brew temperature",
+    meanTemp: "Mean brew temperature during the main stage",
+    noTemp: "No temperature readings for this shot.",
     flow: "Flow",
     dose: "Dose",
     template: "Reference",
@@ -250,13 +308,24 @@ const FINISH_MS = 10000; // so lange bleibt die Live-Kurve stehen, bis der Bezug
 const SVG = "http://www.w3.org/2000/svg";
 
 const ICONS = {
-  cup: "M2,21H20V19H2M20,8H18V5H20M20,3H4V13A4,4 0 0,0 8,17H14A4,4 0 0,0 18,13V10H20A2,2 0 0,0 22,8V5C22,3.89 21.1,3 20,3Z",
+  more: "M5 12h.2M12 12h.2M19 12h.2M4.6 12a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0M11.5 12a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0M18.5 12a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0",
+  lemon: "M3 17Q2 7 14 4q.8-3 4-1 4 1 3 4-1 1-1 2-2 10-12 11-2 3-5 0-2-2 0-3Zm4-4q1-3 4-4",
+  heart: "M12 21 3.5 12C-2 6 6.5-1 12 6.7 17.5-1 26 6 20.5 12Z",
+  tick: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0m-15 0 3 3 7-7",
+  back: "M9 5 3 11l6 6M3 11h12a5 5 0 0 1 0 10h-2",
+  ok: "m4 12 5 5L20 6",
+  star: "m12 2.1 3.1 6.4 7 1-5.1 5 .9 7-5.9-3.3-6.2 3.3 1.1-7-5-5 7-1z",
+  scale: "M6 4h12l3 16H3L6 4zM8 9q4-3 8 0l-2 4h-4zM12 13l1-3",
+  adjust: "M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
+  chev: "m9 6 6 6-6 6",
+  bean: "M19.2 4.7C15.6 1.1 9.6 2.9 5.7 7.3S1 17.1 4.8 20s9.3 1 13.1-3.1S22.7 8.3 19.2 4.7ZM4.8 19.8C7.2 14 11 15 12 12s-.3-5.8 6.7-7.7",
+  clock: "M3 11a9 9 0 1 1 2.4 7.3M3 5v6h6M12 7v5l3 2",
+  wave: "M2 13h5l3-10 4 18 3-10 1.5 2H22",
+  cup: "M2.5 9h15v3a7 7 0 0 1-7 7h-1a7 7 0 0 1-7-7zM18 10h1a3 3 0 0 1 0 6h-2.7M2 21.5h17M8 6c-2-2 2-2 0-4M13 6c-2-2 2-2 0-4",
   menu: "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z",
   plus: "M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z",
   minus: "M19,13H5V11H19V13Z",
   edit: "M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z",
-  scale: "M8.46,15.06L7.05,16.47L5.68,15.1C4.82,16.21 4.24,17.54 4.06,19H6V21H2V20C2,15.16 5.44,11.13 10,10.2V8.2L2,5V3H22V5L14,8.2V10.2C18.56,11.13 22,15.16 22,20V21H18V19H19.94C19.76,17.54 19.18,16.21 18.32,15.1L16.95,16.47L15.54,15.06L16.91,13.68C15.8,12.82 14.46,12.24 13,12.06V14H11V12.06C9.54,12.24 8.2,12.82 7.09,13.68L8.46,15.06M12,18A2,2 0 0,1 14,20A2,2 0 0,1 12,22C11.68,22 11.38,21.93 11.12,21.79L7.27,20L11.12,18.21C11.38,18.07 11.68,18 12,18Z",
-  star: "M12,17.27L18.18,21L16.54,13.97L22,9.24L14.81,8.62L12,2L9.19,8.62L2,9.24L7.45,13.97L5.82,21L12,17.27Z",
   info: "M13,9H11V7H13M13,17H11V11H13M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z",
 };
 
@@ -281,22 +350,82 @@ function svg(tag, attributes = {}, text) {
 }
 
 function icon(name) {
-  const node = svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", class: "icon" });
+  const node = svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", class: ["menu", "edit", "plus", "minus", "info"].includes(name) ? "icon" : "icon stroke" });
   node.append(svg("path", { d: ICONS[name] }));
   return node;
 }
 
-/** Obergrenze der Achse und glatte Teilstriche. */
-function scaleFor(max, candidates) {
-  const [top, step] = candidates.find(([limit]) => max <= limit) ?? [];
-  if (top !== undefined) return { top, step };
-  const wide = Math.ceil(max / 50) * 50;
-  return { top: wide, step: wide / 2 };
+/** Je Paar liegen die Teilstriche beider Skalen auf denselben Höhen. */
+function chartScales(curve, reference, target, live, width) {
+  const values = (key) => [...(curve[key] ?? []), ...(reference?.[key] ?? [])];
+  const extent = (key, minimum) => Math.max(minimum, ...values(key));
+  const longest = Math.max(live ? 30 : 10, curve.time_s.at(-1) ?? 0, reference?.time_s?.at(-1) ?? 0);
+  const spacing = Math.max(2, Math.floor((width - 56) / 53));
+  const interval = [5, 10, 15, 20, 30, 60, 120, 300].find((s) => Math.ceil(longest / s) <= spacing)
+    ?? Math.ceil(longest / spacing);
+  const end = interval * Math.ceil(longest / interval);
+  const series = {};
+  const ticks = 4;
+  if (curve.temp?.length && curve.temp.length === curve.time_s.length) {
+    const { bottom, top, step } = temperatureScale(curve, reference);
+    series.temp = { low: bottom, high: top, ticks: Math.round((top - bottom) / step) };
+  }
+  const weight = Math.max(extent("weight", target || 0), 40);
+  const divisions = series.temp?.ticks ?? ticks;
+  series.weight = { low: 0, high: niceStep(weight / divisions) * divisions, ticks: divisions };
+  series.pressure = { low: 0, high: niceStep(extent("pressure", 9) / 2) * 2, ticks: 2 };
+  series.flow = { low: 0, high: niceStep(extent("flow", 2) / 2) * 2, ticks: 2 };
+  return { series, end, interval };
 }
+
+function niceStep(minimum) {
+  const magnitude = 10 ** Math.floor(Math.log10(Math.max(1, minimum)));
+  return magnitude * [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find((n) => magnitude * n >= minimum);
+}
+
+function marker(key, x, y, r) {
+  const g = svg("g", { transform: `translate(${x} ${y})`, class: `mark ${key}` });
+  const a = r + 1;
+  if (key === "pressure") g.append(svg("path", { d: `M0 -${a}L${a} ${r}H-${a}Z` }));
+  else if (key === "flow") g.append(svg("path", { d: `M0 -${a}L${a} 0 0 ${a} -${a} 0Z` }));
+  else if (key === "weight") g.append(svg("rect", { x: -r, y: -r, width: r * 2, height: r * 2, rx: 1 }));
+  else g.append(svg("circle", { r }));
+  return g;
+}
+
+/** Kaffeekirschen für die Rezeptkarte. Alle Formen sind fest vorgegeben. */
+function coffeeBranch() {
+  const leaf = (x, y, angle, scale, color) => {
+    const veins = Array.from({ length: 7 }, (_, i) => {
+      const px = 6 + i * 8;
+      const py = i < 3 ? -1 : 0;
+      const len = Math.sin((i + 1) * Math.PI / 8) * 9 + 3;
+      return `<path stroke-width=".66" d="M${px} ${py}q6-1 12 ${-len}M${px+2} ${py}q3 0 12 ${len}"/>`;
+    });
+    return `<g transform="translate(${x} ${y}) rotate(${angle}) scale(${scale})" fill="${color}">
+      <path d="M0 0 C8-2 8-11 20-12 Q36-17 52-9 Q60-4 79-2 C67 0 65 9 55 10 Q44 18 28 14 Q13 14 0 0" stroke="${color}"/>
+      <g fill="none" stroke="#f8ecce" opacity=".8" stroke-linecap="round">
+      <path d="M-1 0Q24-3 38 0T77-2" stroke-width="1.15"/>${veins.join("")}</g></g>`;
+  };
+  const fruit = (x, y, r, angle, color) => `<g transform="translate(${x} ${y}) rotate(${angle}) scale(${r/9})">
+    <ellipse rx="9" ry="11" fill="${color}" stroke="#f1dbc0" stroke-width=".6"/>
+    <path d="M-6 1 Q-6-4-3-6" fill="none" stroke="#ffe0ab" stroke-width="1.4" stroke-linecap="round"/>
+    <path d="M-6 7Q5 6 8-4Q10 10-2 11" fill="#642a1c" opacity=".33"/>
+    <path d="m-2 9 4-2 -2 4" stroke="#643723" stroke-width="1.5"/></g>`;
+  return encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 156">
+    <path d="M162-15Q133 30 88 60T29 130M88 61Q60 37 22 47M92 57Q112 90 104 126M119 31Q87 12 48 10" stroke="#826248" stroke-width="3" fill="none"/>
+    ${leaf(117,31,190,1.1,'#57705a')}${leaf(127,26,-100,1,'#304b40')}${leaf(124,29,69,1.23,'#415947')}
+    ${leaf(89,60,-166,.98,'#3b5848')}${leaf(97,55,50,1,'#778462')}${leaf(78,68,118,1.1,'#405845')}
+    ${leaf(72,74,158,.90,'#788461')}${leaf(90,64,78,1.09,'#274c40')}
+    ${fruit(109,49,10,-16,'#a13e25')}${fruit(119,57,9,-20,'#cf622f')}${fruit(97,62,11,14,'#be4d2a')}
+    ${fruit(111,73,11,-18,'#913c24')}${fruit(79,50,9,24,'#df8040')}${fruit(77,67,10,12,'#b33f25')}
+    ${fruit(62,60,8,7,'#863726')}${fruit(88,78,10,-8,'#d56435')}</svg>`);
+}
+
 
 /** Auch der Anstieg um wenige Grad soll auf der Temperaturskala erkennbar sein. */
 function temperatureScale(curve, reference) {
-  const values = [...curve.temp, ...curve.temp_target, ...(reference?.temp ?? [])];
+  const values = [...curve.temp, ...(curve.temp_target ?? []), ...(reference?.temp ?? [])];
   const low = Math.min(...values) - 0.5;
   const high = Math.max(...values) + 0.5;
   const step = [1, 2, 5, 10, 20, 50].find((s) => (high - low) / s <= 4) ?? Math.ceil((high - low) / 4);
@@ -317,6 +446,14 @@ class RoxyBaristaCard extends HTMLElement {
   constructor() {
     super();
     this._config = {};
+    this._page = "shot";
+    this._combined = false;
+    this._axis = "temp";
+    this._compare = false;
+    this._settings = false;
+    this._moreTastes = false;
+    this._expanded = null;
+    this._cursor = null;
     this._selected = null; // null: der letzte Bezug mit den Bohnen in der Mühle
     this._details = new Map(); // Kurve und Rat je Bezug
     this._live = null;
@@ -479,8 +616,19 @@ class RoxyBaristaCard extends HTMLElement {
     }
     this._live.target = event.target;
     for (const [key, values] of Object.entries(event.curve)) this._live.curve[key].push(...values);
-    if (event.reset) this._renderSoon();
-    else if (!this._shotDraft) this._renderShot();
+    if (event.reset) {
+      this._cursor = null;
+      if (!this._shotDraft && !this._draft && !this._profileDraft && !this._millDraft) {
+        this._page = "shot";
+        if (this.hasAttribute("panel")) this._scrollTop();
+      }
+      this._renderSoon();
+    } else if (!this._shotDraft) {
+      // Nach dem Ablesen wieder den neuesten Messpunkt zeigen.
+      this._cursor = null;
+      if (this._pressed) this._waiting = true;
+      else this._renderShot();
+    }
   }
 
   _takeBarista(event) {
@@ -498,7 +646,11 @@ class RoxyBaristaCard extends HTMLElement {
     if (!event.shots.some((shot) => shot.id === this._shotDraft?.id)) this._shotDraft = null;
     if (this._profileDraft?.beans !== event.current) this._profileDraft = null;
     // Auch ohne Live-Kurve: Vielleicht lief der Bezug, während die Seite im Hintergrund war.
-    if (moved || other) this._follow();
+    if (moved || other) {
+      this._cursor = null;
+      this._moreTastes = false;
+      this._follow();
+    }
     if (this._live && event.shots[0]?.id !== newest) {
       clearTimeout(this._finish);
       this._live = null;
@@ -571,6 +723,8 @@ class RoxyBaristaCard extends HTMLElement {
 
   /** Der angezeigte Bezug: der ausgewählte, sonst der letzte mit den Bohnen in der Mühle. */
   get _shot() {
+    const newest = this._barista?.shots[0];
+    if (!this._selected && newest && !newest.confirmed) return newest;
     return this._barista?.shots.find((shot) => shot.id === this._selected) ?? this._latest;
   }
 
@@ -689,33 +843,65 @@ class RoxyBaristaCard extends HTMLElement {
     const style = document.createElement("style");
     style.textContent = STYLE;
     this._sections = Object.fromEntries(
-      ["header", "notice", "scale", "app", "beans", "advice", "rate", "shot", "history"].map((name) => [
-        name,
-        el(name === "header" ? "header" : "section", { class: name }),
-      ]),
+      ["header", "nav", "notice", "scale", "scaleDetails", "app", "beans", "choice", "advice", "rate", "shot", "history"].map(
+        (name) => [name, el(name === "nav" ? "nav" : "section", { class: name })]),
     );
-    const { header, notice, scale, app, beans, advice, rate, shot, history } = this._sections;
+    const { header, nav, notice, scale, app, beans, choice, advice, rate, shot, history } = this._sections;
     this.shadowRoot.addEventListener("pointerdown", (event) => {
       clearTimeout(this._releasing);
-      this._pressed = Boolean(event.target.closest("button"));
+      this._pressed = Boolean(event.target.closest("button, select"));
     });
-    this.shadowRoot.append(
-      style,
-      el(
-        "ha-card",
-        {},
-        header,
-        notice,
-        scale,
-        app,
-        el(
-          "div",
-          { class: "body" },
-          el("div", { class: "column" }, beans, advice, rate, history),
-          el("div", { class: "column" }, shot),
+    this._menu = this._button("Menu", () => this.dispatchEvent(
+      new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }),
+    ), { class: "round menu" }, icon("menu"));
+    this._settingsButton = this._button("Connections", () => {
+      this._settings = !this._settings;
+      this._renderNav();
+    }, { class: "round settings" }, icon("adjust"));
+    this._card = el("ha-card", {},
+      el("div", { class: "layout" },
+        el("div", { class: "brand" }, this._menu, icon("cup"), el("h2", {}, "Roxy")),
+        nav,
+        el("div", { class: "controls" }, header, scale, this._settingsButton),
+        el("div", { class: "content" },
+          notice, app, this._sections.scaleDetails,
+          el("div", { class: "body" },
+            el("div", { class: "instrument" }, shot, advice),
+            el("div", { class: "side" }, choice, rate),
+          ),
+          beans, history,
         ),
       ),
     );
+    this.shadowRoot.append(style, this._card);
+  }
+
+  _scrollTop() {
+    if (this._card.getBoundingClientRect().top < 0) this._card.scrollIntoView({ block: "start" });
+  }
+
+  _navigate(page) {
+    this._page = page;
+    this._settings = false;
+    this._render();
+    this._scrollTop();
+  }
+
+  _renderNav() {
+    this._card.dataset.page = this._page;
+    this._card.classList.toggle("settings-open", this._settings);
+    this._menu.setAttribute("aria-label", this._t.menu);
+    this._settingsButton.setAttribute("aria-label", this._t.connections);
+    this._settingsButton.title = this._t.connections;
+    this._settingsButton.setAttribute("aria-expanded", String(this._settings));
+    const key = [this._language, this._page].join("-");
+    if (key === this._navKey) return;
+    this._navKey = key;
+    this._swap("nav", [["shot", "wave"], ["beans", "bean"], ["history", "clock"]].map(([page, symbol]) =>
+      this._button(this._t[page], () => this._navigate(page), {
+        key: `page-${page}`, "aria-current": this._page === page ? "page" : undefined,
+      }, icon(symbol), this._t[page]),
+    ));
   }
 
   /** Neu aufbauen, aber keinen Knopf unter dem Finger austauschen: Sein Klick ginge verloren. */
@@ -732,6 +918,7 @@ class RoxyBaristaCard extends HTMLElement {
   _render() {
     this._waiting = false;
     if (!this.shadowRoot) return;
+    this._renderNav();
     this._renderHeader();
     this._renderScale();
     this._renderApp();
@@ -761,22 +948,21 @@ class RoxyBaristaCard extends HTMLElement {
     const known = machine?.status === "not_found" && this._barista?.shots.length > 0;
     const hint = known ? null : machine?.hint;
     this._swap("notice", ...(hint ? [icon("info"), el("p", {}, hint)] : []));
-    this._swap(
-      "header",
-      icon("cup"),
-      el("h2", {}, "Roxy"),
-      machine && el("span", { class: `status ${state}`, role: "status" }, label),
-    );
+    this._swap("header", machine && el("span", { class: `status ${state}`, role: "status" }, label));
+    this._card.classList.toggle("released", !!machine?.paused);
   }
 
   /** Was die Waage gerade anzeigt. Ist sie aus, bleibt die Zeile weg. */
   _renderScale() {
     const scale = this._scale;
+    this._card.classList.toggle("retrying", Boolean(scale?.retrying && !this._machine?.paused));
     if (scale?.retrying && !this._machine?.paused) {
-      this._swap("scale", icon("scale"), el("span", { class: "facts" }, this._t.retryScale));
+      this._swap("scale");
+      this._swap("scaleDetails", icon("scale"), this._t.retryScale);
       return;
     }
     if (!scale?.connected) {
+      this._swap("scaleDetails");
       this._swap("scale");
       return;
     }
@@ -786,12 +972,11 @@ class RoxyBaristaCard extends HTMLElement {
       time,
       scale.battery !== null && `${this._t.battery} ${scale.battery} %`,
     ];
+    this._swap("scaleDetails", icon("scale"), [this._t.scale, ...facts].filter(Boolean).join(" · "));
     this._swap(
       "scale",
       icon("scale"),
-      el("h3", {}, this._t.scale),
       el("strong", {}, scale.weight === null ? "–" : `${this._number(scale.weight)} g`),
-      el("span", { class: "facts" }, facts.filter(Boolean).join(" · ")),
     );
   }
 
@@ -1179,90 +1364,118 @@ class RoxyBaristaCard extends HTMLElement {
       this._waiting = true;
       return;
     }
-    if (!this._barista) {
-      this._swap("shot");
+    const barista = this._barista;
+    if (!barista) {
+      this._card.classList.remove("has-compact");
+      this._swap("shot", el("p", { class: "empty" }, this._t.notReady));
+      this._swap("choice");
       return;
     }
     if (this._live && !this._shotDraft) {
+      this._card.classList.remove("has-compact");
       this._renderLive();
       return;
     }
+
     const shot = this._shot;
+    const assign = barista.may_change && !this._shotDraft && shot && !shot.confirmed;
+    this._swap("choice", this._recipe(shot, assign), this._misplaced());
     const notes = [
       this._machine?.paused && el("p", { class: "facts" }, this._t.notRecording),
-      this._assignment(this._selected ? shot : this._barista.shots[0]),
-      this._misplaced(),
+      barista.prepared && el("p", { class: "prepared" }, icon("tick"), `${this._t.next} · ${this._currentName}`),
     ];
     if (!shot) {
-      const any = this._barista.shots.length > 0;
-      this._swap(
-        "shot",
-        ...notes,
-        el("p", { class: "empty" }, any ? this._t.noShotWith(this._currentName) : this._t.noShot),
-      );
+      this._card.classList.remove("has-compact");
+      const any = barista.shots.length > 0;
+      this._swap("shot", ...notes,
+        el("p", { class: "empty" }, any ? this._t.noShotWith(this._currentName) : this._t.noShot));
       return;
     }
+
     const latest = shot === this._latest;
-    const newest = shot === this._barista.shots[0];
+    const newest = shot === barista.shots[0];
     const good = this._reference(shot.beans, shot.profile, shot.grinder, shot.id);
+    const curve = this._detail(shot)?.curve;
+    const title = newest ? this._t.lastShot : latest ? this._t.lastShotWith : this._t.earlierShot;
+    const save = shot.saved ? this._t.saved : this._t.save;
+    const smallAssignment = !this._shotDraft && barista.may_change && (assign || barista.undoable === shot.id);
+    this._card.classList.toggle("has-compact", Boolean(smallAssignment));
+    this._swap("shot",
+      ...notes,
+      el("div", { class: "split heading" },
+        el("div", {},
+          el("h3", {}, title),
+          el("p", { class: "when" }, this._when(shot.at),
+            !smallAssignment && ` · ${this._combination(shot.beans, shot.profile)}`)),
+        barista.may_change && !this._shotDraft && this._button(save,
+          () => this._do("shot/update", { shot: shot.id, saved: !shot.saved }), {
+            class: "outline star", key: `star-${shot.id}`, "aria-label": this._t.saveShot,
+            "aria-pressed": String(shot.saved), title: save,
+          }, icon("star"), el("span", {}, save)),
+      ),
+      this._selected && !this._shotDraft && this._button(this._t.backTo(this._currentName),
+        () => this._select(null), { class: "quiet", key: "back" }),
+      shot.saved && (shot.note || shot.name) && !this._shotDraft && this._savedAs(shot),
+      !shot.complete && el("p", { class: "facts" }, this._t.incomplete),
+      this._tiles(
+        [this._t.time, shot.duration, "s", good?.duration],
+        [this._t.cup, shot.weight, "g", good?.weight],
+        [this._t.pressure, shot.pressure, "bar", good?.pressure, this._t.avgPressure],
+        [this._t.avgTemp, shot.brew_temp, "°C", good?.brew_temp, this._t.meanTemp],
+      ),
+      smallAssignment && this._recipe(shot, assign, true),
+      curve
+        ? this._chart({ curve, target: shot.target, range: shot.good_range, good })
+        : el("div", { class: "chart loading" }),
+      this._shotFacts(shot),
+      curve && this._table(curve),
+      barista.may_change && (this._shotDraft?.id === shot.id ? this._shotEditor(shot) : this._shotActions(shot)),
+    );
+  }
+
+  _shotFacts(shot) {
     const facts = [
       this._grinderName(shot.grinder),
       shot.grind !== null && `${this._t.grind} ${this._number(shot.grind, 2)}`,
       `${this._t.dose} ${this._number(shot.dose)} g`,
-      `${this._t.target} ${this._number(shot.temp)} °C`,
-      this._climate(shot.room) && `${this._t.room} ${this._climate(shot.room)}`,
+      `1:${this._number(shot.ratio)}`,
+      this._climate(shot.room) && `${this._t.room}: ${this._climate(shot.room)}`,
     ];
-    const curve = this._detail(shot)?.curve;
-    this._swap(
-      "shot",
-      ...notes,
-      el(
-        "div",
-        { class: "title" },
-        el("h3", {}, newest ? this._t.lastShot : latest ? this._t.lastShotWith : this._t.earlierShot),
-        el("span", { class: "when" }, this._when(shot.at)),
-        !latest &&
-          this._button(this._t.backTo(this._currentName), () => this._select(null), { class: "quiet", key: "back" }),
-      ),
-      el("p", { class: "facts" }, el("strong", {}, this._combination(shot.beans, shot.profile)), ` · ${facts.filter(Boolean).join(" · ")}`),
-      shot.saved && this._shotDraft?.id !== shot.id && this._savedAs(shot),
-      !shot.complete && el("p", { class: "facts" }, this._t.incomplete),
-      this._tiles(
-        [this._t.time, `${this._number(shot.duration, 0)} s`, good && `${this._number(good.duration, 0)} s`],
-        [this._t.cup, `${this._number(shot.weight, 0)} g`, good && `${this._number(good.weight, 0)} g`],
-        [this._t.ratio, `1:${this._number(shot.ratio)}`, good && `1:${this._number(good.ratio)}`],
-        [this._t.pressure, `${this._number(shot.pressure)} bar`, good && `${this._number(good.pressure)} bar`],
-      ),
-      curve
-        ? this._chart({ curve, target: shot.target, range: shot.good_range, good, shot })
-        : el("div", { class: "chart loading" }),
-      curve && this._table(curve),
-      this._barista.may_change && (this._shotDraft?.id === shot.id ? this._shotEditor(shot) : this._shotActions(shot)),
-    );
+    return el("p", { class: "facts recipe-facts" }, facts.filter(Boolean).join(" · "));
   }
 
   _renderLive() {
-    const { curve, target } = this._live;
-    const last = (key) => curve[key].at(-1) ?? 0;
-    const { beans, profile, grinder } = this._live;
+    const { curve, target, beans, profile, grinder } = this._live;
+    const last = (key) => curve[key].at(-1);
     const good = this._reference(beans, profile, grinder);
-    this._swap(
-      "shot",
-      el(
-        "div",
-        { class: "title" },
-        el("h3", {}, this._t.brewing),
-        el("span", { class: "when" }, this._combination(beans, profile)),
+    const weight = last("weight");
+    this._swap("choice",
+      el("div", { class: "goal" },
+        el("h3", {}, this._t.goalWeight),
+        el("p", {}, this._measure(weight, "g"), target > 0 && ` / ${this._number(target)} g`),
+        target > 0 && el("progress", { value: weight ?? 0, max: target, "aria-label": this._t.goalWeight }),
       ),
-      this._tiles(
-        [this._t.time, `${this._number(last("time_s"), 0)} s`, good && `${this._number(good.duration, 0)} s`],
-        [this._t.cup, `${this._number(last("weight"), 0)} g`, `${this._t.target} ${this._number(target, 0)} g`, true],
-        [this._t.flow, `${this._number(last("flow"))} ml/s`, null],
-        [this._t.pressure, `${this._number(last("pressure"))} bar`, good && `${this._number(good.pressure)} bar`],
+      this._recipe(null, false),
+    );
+    this._swap("shot",
+      el("div", { class: "heading" },
+        el("h3", {}, this._t.brewing),
+        el("p", { class: "when" }, this._combination(beans, profile))),
+      el("div", { class: "live" },
+        this._tiles(
+          [this._t.time, last("time_s"), "s", good?.duration],
+          [this._t.cup, weight, "g", good?.weight],
+        ),
+        el("div", { class: "instant" },
+          el("span", {}, this._t.pressure, " ", this._measure(last("pressure"), "bar")),
+          el("span", {}, this._t.flow, " ", this._measure(last("flow"), "ml/s")),
+          el("span", {}, this._t.temperature, " ", this._measure(last("temp"), "°C")),
+        ),
       ),
       this._chart({ curve, target, range: good?.good_range, good, live: true }),
     );
   }
+
 
   /** Der letzte gute Bezug mit diesen Bohnen und dieser Mühle als Vergleich. */
   _reference(beansId, profileId, grinderId, except) {
@@ -1272,40 +1485,95 @@ class RoxyBaristaCard extends HTMLElement {
     );
   }
 
+  _measure(value, unit) {
+    return el("span", { class: "measure" },
+      Number.isFinite(value) ? this._number(value) : "–", el("small", {}, ` ${unit}`));
+  }
+
   _tiles(...tiles) {
-    return el(
-      "dl",
-      { class: "tiles" },
-      tiles.map(([label, value, reference, plain]) =>
-        el(
-          "div",
-          {},
+    return el("dl", { class: "tiles" },
+      tiles.map(([label, value, unit, reference, title]) =>
+        el("div", { title },
           el("dt", {}, label),
-          el("dd", {}, value),
-          el("dd", { class: "reference" }, reference ? (plain ? reference : `${this._t.template} ${reference}`) : " "),
+          el("dd", {}, this._measure(value, unit)),
+          this._compare && reference != null &&
+            el("dd", { class: "reference" }, `${this._t.template} ${this._number(reference)}`),
         ),
       ),
     );
   }
 
-  /** Ein Tipp ordnet genau die gezeigte Tasse zu, unabhängig von der Vorauswahl. */
-  _assignment(shot) {
-    if (!shot || shot.confirmed || this._shotDraft || !this._barista.may_change) return null;
-    const assign = (beans, profile) => this._do("shot/assign", { shot: shot.id, beans, profile });
-    const options = this._barista.beans.flatMap((b) => b.profiles
-      .filter((p) => b.id !== shot.beans || p.id !== shot.profile)
-      .map((p) => this._button(this._combination(b.id, p.id), () => assign(b.id, p.id), {
-        class: "chip", key: `assign-${shot.id}-${b.id}-${p.id}`,
-      })));
-    return el("div", { class: "assignment" },
-      el("div", { class: "title" }, el("h3", {}, this._t.assign), el("span", { class: "when" }, this._when(shot.at))),
-      el("div", { class: "chips" },
-        this._button(`${this._t.confirm} · ${this._combination(shot.beans, shot.profile)}`,
-          () => assign(shot.beans, shot.profile), { class: "primary", key: `confirm-${shot.id}` }),
-        options,
+  /** Gleiche Kombinationen zusammenfassen, die zuletzt benutzten zuerst. */
+  _alternatives(beans, profile) {
+    const pairs = new Map();
+    for (const b of this._barista.beans) {
+      for (const p of b.profiles) {
+        if (b.id !== beans || p.id !== profile) pairs.set(`${b.id}/${p.id}`, [b, p]);
+      }
+    }
+    const list = [];
+    for (const s of this._barista.shots) {
+      const key = `${s.beans}/${s.profile}`;
+      if (s.confirmed && pairs.has(key)) {
+        list.push(pairs.get(key));
+        pairs.delete(key);
+      }
+    }
+    return [...list, ...pairs.values()];
+  }
+
+  _recipe(shot, assign, compact = false) {
+    const barista = this._barista;
+    const live = Boolean(this._live && !this._shotDraft);
+    const undo = shot && barista.undoable === shot.id && barista.may_change;
+    const chosen = assign || undo || this._selected || (!barista.prepared && shot);
+    const b = chosen && shot ? this._beans(shot.beans) : this._current;
+    const p = b.profiles.find((item) => item.id === (chosen && shot ? shot.profile : b.selected));
+    const dose = chosen && shot ? shot.dose : p.dose_g ?? barista.default_dose;
+    const grind = chosen && shot ? shot.grind : barista.grind;
+    const label = assign ? this._t.pair : undo ? this._t.assigned :
+      chosen && shot ? this._t.onThisShot : barista.prepared ? this._t.prepared : this._t.recent;
+    const choose = (beans, profile) => assign
+      ? this._do("shot/assign", { shot: shot.id, beans, profile })
+      : this._do("beans/select", { beans, profile });
+    const main = assign ? this._t.confirm : this._t.prepareNext;
+    const group = assign ? shot.id : "next";
+    const pairs = !live && !undo && !this._shotDraft && barista.may_change && (assign || !this._selected)
+      ? this._alternatives(b.id, p.id) : [];
+    const expanded = group === this._expanded;
+    const key = `${compact ? "short" : "full"}-${group}`;
+    const action = !barista.may_change || this._shotDraft || live || (!assign && !undo && this._selected) ? null :
+      undo ? this._button(this._t.undo, () => this._do("shot/undo", { shot: shot.id }),
+        { class: "quiet", key: `undo-${key}` }, icon("back"), this._t.undo) :
+      !assign && barista.prepared ? this._button(this._t.cancelNext, () => this._do("shot/repeat", { shot: null }),
+        { class: "quiet", key: "clear-next" }, icon("back"), this._t.cancelNext) :
+      this._button(main, () => choose(b.id, p.id), {
+        class: "primary", key: `confirm-${key}`, "aria-label": `${main} · ${b.name} · ${p.name}`,
+      }, icon("ok"), main);
+    return el("div", { class: compact ? "recipe compact" : "recipe full" },
+      el("div", { class: "intro" },
+        el("div", { class: "summary" },
+          !compact && el("div", { class: "eyebrow" }, icon(undo ? "tick" : "bean"), label),
+          el("h3", {}, b.name),
+          el("p", { class: "blend" }, el("strong", {}, p.name), ` · ${this._t.dose} ${this._number(dose)} g`),
+          !compact && grind != null && el("p", { class: "facts" }, `${this._t.grind} ${this._number(grind, 2)}`),
+        ),
+        action,
       ),
+      pairs.length > 0 && !compact && el("p", { class: "alternatives" }, assign ? this._t.alternative : this._t.allChoices),
+      pairs.length > 0 && el("div", { class: "pairs" },
+        pairs.slice(0, expanded ? pairs.length : 2).map(([bean, profile]) =>
+          this._button(`${bean.name} · ${profile.name}`, () => choose(bean.id, profile.id),
+            { class: "pair", key: `${key}-${bean.id}-${profile.id}`, "aria-label": `${bean.name} · ${profile.name}` },
+            !compact && icon("bean"), el("span", {}, bean.name, el("em", {}, profile.name)),
+            !compact && icon(assign ? "ok" : "chev")))),
+      pairs.length > 2 && this._button(expanded ? this._t.less : this._t.more, () => {
+        this._expanded = expanded ? null : group;
+        this._renderShot();
+      }, { class: "quiet", key: `expand-${key}`, "aria-expanded": String(expanded) }),
     );
   }
+
 
   /** Gerade bezogen und erst danach die Bohnen umgestellt? Dann steht der Bezug bei den falschen. */
   _misplaced() {
@@ -1335,13 +1603,13 @@ class RoxyBaristaCard extends HTMLElement {
       this._selected = id; // Beim Bearbeiten bleibt es dieser, auch wenn er zu anderen Bohnen kommt.
       this._outdated = false;
       this._confirming = null;
-      this._renderShot();
+      this._render();
       this._sections.shot.querySelector(keep ? "#shot-name" : "form select, form input")?.focus();
     };
     return el(
       "div",
       { class: "actions" },
-      this._button(shot.saved ? this._t.editShot : this._t.saveShot, () => edit(true), {
+      this._button(shot.saved ? this._t.editShot : this._t.nameAndNote, () => edit(true), {
         class: "outline",
         key: "shot-save",
       }),
@@ -1479,8 +1747,8 @@ class RoxyBaristaCard extends HTMLElement {
         el(
           "tr",
           {},
-          [time, curve.pressure[i], curve.flow[i], curve.weight[i], curve.temp[i]].map((value) =>
-            el("td", {}, value.toLocaleString(this._language, { minimumFractionDigits: 1, maximumFractionDigits: 1 })),
+          [time, curve.pressure[i], curve.flow[i], curve.weight[i], curve.temp?.[i]].map((value) =>
+            el("td", {}, value?.toLocaleString(this._language, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) ?? "–"),
           ),
         ),
       );
@@ -1503,204 +1771,233 @@ class RoxyBaristaCard extends HTMLElement {
 
   // ------------------------------------------------------------------ Kurve
 
-  /**
-   * Druck, Fluss, Gewicht und Brühtemperatur untereinander mit gemeinsamer Zeitachse. Jede Größe hat ihre eigene
-   * Skala; zwei Achsen in einem Bild würden Zusammenhänge vortäuschen.
-   */
-  _chart({ curve, target, range, good, live }) {
-    const reference = good && this._detail(good)?.curve;
-    const width = Math.max(this._width, 220);
-    const left = 28;
-    const right = width - 6;
-    const end = (c) => c?.time_s.at(-1) ?? 0;
-    const longest = Math.max(end(curve), end(reference), live ? 30 : 10);
-    const step = [5, 10, 15, 30, 60, 120].find((s) => longest / s <= width / 60) ?? 300;
-    const x = (t) => left + (t / longest) * (right - left);
-    const most = (key) => Math.max(0, ...curve[key], ...(reference?.[key] ?? []));
-
-    const panels = [
-      {
-        key: "pressure", name: this._t.pressure, unit: "bar", height: 104,
-        scale: scaleFor(Math.max(most("pressure"), 9), [[9, 3], [12, 3], [15, 5]]),
-      },
-      {
-        key: "flow", name: this._t.flow, unit: "ml/s", height: 64,
-        scale: scaleFor(most("flow"), [[2, 1], [4, 2], [6, 3], [10, 5]]),
-      },
-      {
-        key: "weight", name: this._t.cup, unit: "g", height: 80,
-        scale: scaleFor(Math.max(most("weight"), target), [[20, 10], [40, 20], [60, 20], [80, 40], [100, 50]]),
-      },
-    ];
-    if (curve.temp?.length) {
-      panels.push({
-        key: "temp", name: this._t.brewTemp, unit: "°C", height: 100,
-        scale: temperatureScale(curve, reference),
-      });
-    }
-    let top = 0;
-    for (const panel of panels) {
-      panel.top = top + 24;
-      panel.bottom = panel.top + panel.height;
-      const { bottom = 0, top: max } = panel.scale;
-      panel.y = (value) => panel.bottom - ((Math.min(value, max) - bottom) / (max - bottom)) * panel.height;
-      top = panel.bottom + 8;
-    }
-    const height = top + 14;
-
-    const root = svg("svg", {
-      viewBox: `0 0 ${width} ${height}`, width, height, tabindex: 0, role: "img",
-      "aria-label": this._t.chart, "data-key": "chart",
-    });
-    const line = (c, panel, name) => {
-      const points = c.time_s.map((t, i) => `${x(t).toFixed(1)},${panel.y(c[panel.key][i]).toFixed(1)}`);
-      return svg("polyline", { points: points.join(" "), class: name });
+  /** Eine Zeitachse für alle Reihen. Die Skalen gelten auch beim Umschalten. */
+  _chart({ curve, target, range, good, live = false }) {
+    const t = this._t;
+    const compare = this._compare && Boolean(good);
+    const reference = compare ? this._detail(good)?.curve : null;
+    const width = Math.max(this._width, 210);
+    const { series, end, interval } = chartScales(curve, reference, target, live, width);
+    const keys = Object.keys(series);
+    const axis = series[this._axis] ? this._axis : keys[0];
+    const together = this._combined;
+    const labels = { temp: t.temperature, weight: t.weight, pressure: t.pressure, flow: t.flow };
+    const time = el("span", { class: "stamp" });
+    const setPoint = el("span", { class: "setpoint" });
+    const changeAxis = (key) => {
+      this._axis = key;
+      this._renderShot();
     };
-    for (const panel of panels) {
-      if (range?.measure === panel.key) {
-        const from = panel.y(range.from);
-        const to = panel.y(range.to);
-        root.append(svg("rect", { x: left, y: to, width: right - left, height: from - to, class: "range" }));
+    const toolbar = el("div", { class: "plotbar" },
+      this._segments(t.curveMode, [[false, t.pairMode], [true, t.allMode]], together, (mode) => {
+        this._combined = mode;
+        this._renderShot();
+      }),
+      setPoint, time);
+    const chart = el("div", { class: `chart${together ? " combined" : ""}` }, toolbar,
+      !series.temp && el("p", { class: "facts" }, t.noTemp));
+    const groups = [["temp", "weight"], ["pressure", "flow"]].map((pair) => pair.filter((k) => series[k]));
+    const readouts = {};
+    const unit = { temp: "°C", weight: "g", pressure: "bar", flow: "ml/s" };
+    const legend = (key) => {
+      const symbol = svg("svg", { width: 12, height: 12, "aria-hidden": "true" });
+      symbol.append(marker(key, 6, 6, 5));
+      const value = readouts[key] = el("strong");
+      const content = [symbol, el("span", {}, labels[key]), value];
+      const cls = `legend ${key}`;
+      return together ? this._button(labels[key], () => changeAxis(key), {
+        class: cls, key: `axis-${key}`, "aria-pressed": String(axis === key),
+      }, ...content) : el("span", { class: cls }, content);
+    };
+    const left = width < 450 ? 28 : 34;
+    const right = width - (together ? 18 : left);
+    const x = (seconds) => left + seconds / end * (right - left);
+    const cursors = [];
+    const dots = {};
+    const plots = [];
+    const show = (at) => {
+      this._cursor = at;
+      const i = at == null ? curve.time_s.length - 1 : nearest(curve.time_s, at);
+      const seconds = curve.time_s[i];
+      if (seconds == null) return;
+      time.textContent = `${this._number(seconds)} s`;
+      const goal = curve.temp_target?.[i];
+      setPoint.hidden = !series.temp || goal == null;
+      if (!setPoint.hidden) setPoint.textContent = `${t.goal} ${this._number(goal)} °C`;
+      for (const cursor of cursors) {
+        cursor.setAttribute("visibility", at == null ? "hidden" : "visible");
+        cursor.setAttribute("transform", `translate(${x(seconds)} 0)`);
       }
-      for (let value = panel.scale.bottom ?? 0; value <= panel.scale.top; value += panel.scale.step) {
-        const y = panel.y(value);
-        root.append(
-          svg("line", { x1: left, x2: right, y1: y, y2: y, class: value ? "grid" : "axis" }),
-          svg("text", { x: left - 6, y: y + 4, class: "tick end" }, this._number(value)),
-        );
-      }
-      if (range?.measure === panel.key) {
-        const label = `${this._t.good} ${this._number(range.from)}–${this._number(range.to)}`;
-        root.append(svg("text", { x: right - 4, y: panel.y(range.to) + 13, class: "tick end" }, label));
-      }
-      if (panel.key === "weight" && target) {
-        const y = panel.y(target);
-        root.append(
-          svg("line", { x1: left, x2: right, y1: y, y2: y, class: "target" }),
-          svg("text", { x: left + 6, y: y - 5, class: "tick" }, `${this._t.target} ${this._number(target, 0)} g`),
-        );
-      }
-      if (panel.key === "temp" && curve.temp_target.length) {
-        // Profilwechsel als Stufe zeichnen. Die Solltemperatur springt, der Fühler folgt.
-        const points = curve.time_s.map((t, i) => {
-          const y = panel.y(curve.temp_target[i]);
-          return i ? `H${x(t)}V${y}` : `M${left},${y}`;
-        });
-        root.append(svg("path", { d: points.join(" "), class: "target temperature" }));
-      }
-      if (reference?.[panel.key]?.length) root.append(line(reference, panel, "good"));
-      root.append(line(curve, panel, "this"));
-      root.append(svg("text", { x: 0, y: panel.top - 9, class: "name" }, panel.name));
-      panel.readout = svg("text", { x: right, y: panel.top - 9, class: "readout" });
-      root.append(panel.readout);
-      panel.dot = svg("circle", { r: 4, class: "dot" });
-      root.append(panel.dot);
-    }
-    const bottom = panels.at(-1).bottom;
-    for (let t = 0; t <= longest; t += step) {
-      const anchor = t === 0 ? "" : x(t) > right - 14 ? " end" : " middle";
-      root.append(svg("text", { x: x(t), y: bottom + 16, class: `tick${anchor}` }, t ? `${t} s` : "0"));
-    }
-    const cursor = svg("line", { y1: panels[0].top, y2: bottom, class: "cursor" });
-    root.append(cursor);
-
-    // Ablesen: Der Zeiger sucht sich den nächsten Zeitpunkt, die Werte stehen über den Kurven.
-    const show = (index) => {
-      root.classList.toggle("reading", index !== null);
-      const i = index ?? curve.time_s.length - 1;
-      const t = curve.time_s[i] ?? 0;
-      cursor.setAttribute("x1", x(t));
-      cursor.setAttribute("x2", x(t));
-      for (const panel of panels) {
-        const value = curve[panel.key][i] ?? 0;
-        panel.dot.setAttribute("cx", x(t));
-        panel.dot.setAttribute("cy", panel.y(value));
-        let text = "";
-        if (panel.key === "temp") {
-          text = `${this._number(value)} °C`;
-          if (curve.temp_target[i] != null) text += ` · ${this._t.target} ${this._number(curve.temp_target[i])} °C`;
-        } else if (index !== null) {
-          text = `${this._number(value)} ${panel.unit}`;
-          if (reference && t <= end(reference)) {
-            text += ` (${this._t.template} ${this._number(reference[panel.key][nearest(reference.time_s, t)])})`;
-          }
-          if (panel === panels[0]) text = `${this._number(t)} s: ${text}`;
-        } else if (!live) {
-          text = panel.unit;
+      for (const key of keys) {
+        const value = curve[key][i];
+        const label = `${this._number(value)} ${unit[key]}`;
+        readouts[key].textContent = label;
+        dots[key].setAttribute("transform", `translate(${x(seconds)} ${series[key].y(value)})`);
+        const ref = reference?.[key];
+        const comparable = ref?.length && seconds <= reference.time_s.at(-1);
+        if (compare) {
+          const refValue = comparable ? this._number(ref[nearest(reference.time_s, seconds)]) : "–";
+          readouts[key].append(el("small", { class: "ref-value" }, ` ${t.template} ${refValue}`));
         }
-        panel.readout.textContent = text;
       }
-      this._cursor = index;
+      for (const [root, plotted] of plots) {
+        root.setAttribute("aria-label", [t.chart, time.textContent,
+          ...plotted.map((key) => `${labels[key]} ${readouts[key].textContent}`)].join(" · "));
+      }
     };
-    const follow = (event) => {
-      const box = root.getBoundingClientRect();
-      const px = ((event.clientX - box.left) / box.width) * width;
-      show(nearest(curve.time_s, ((px - left) / (right - left)) * longest));
-    };
-    if (!live) {
+    const draw = (plotted, last) => {
+      const tall = width >= 450;
+      const height = together ? (tall ? 284 : 210) : (tall ? 140 : 118);
+      const top = 10;
+      const bottom = height - (last ? 25 : 10);
+      const root = svg("svg", {
+        viewBox: `0 0 ${width} ${height}`, width, height, class: "plot", role: "img", tabindex: 0,
+        "data-key": `plot-${plotted[0]}`,
+      });
+      plots.push([root, plotted]);
+      const grids = new Set();
+      for (const key of plotted) {
+        const s = series[key];
+        s.y = (v) => bottom - (v - s.low) / (s.high - s.low) * (bottom - top);
+        if (together && key !== axis) continue;
+        const start = together || key === plotted[0];
+        for (let i = 0; i <= s.ticks; i++) {
+          const val = s.low + i * (s.high - s.low) / s.ticks;
+          const y = s.y(val);
+          if (!grids.has(Math.round(y))) {
+            root.append(svg("line", { x1: left, x2: right, y1: y, y2: y, class: "grid" }));
+            grids.add(Math.round(y));
+          }
+          root.append(svg("text", {
+            x: start ? left - 6 : right + 6, y: y + 4, "text-anchor": start ? "end" : "start", class: key,
+          }, this._number(val, 2)));
+        }
+      }
+      for (let second = 0; second <= end; second += interval) {
+        const pos = x(second);
+        if (second && second < end) root.append(svg("line", {
+          x1: pos, x2: pos, y1: top, y2: bottom, class: "grid vertical",
+        }));
+        if (last) root.append(svg("text", {
+          x: pos, y: height - 4, "text-anchor": pos > width - 18 ? "end" : "middle",
+        }, `${second} s`));
+      }
+      if (plotted.includes("temp") && curve.temp_target?.length) {
+        const points = curve.temp_target.map((v, i) => {
+          const y = series.temp.y(v);
+          return i ? `H${x(curve.time_s[i])}V${y}` : `M${x(curve.time_s[0])},${y}`;
+        });
+        root.append(svg("path", { d: points.join(" "), class: "target temp" }));
+      }
+      if (plotted.includes("weight") && target > 0) {
+        const y = series.weight.y(target);
+        root.append(svg("line", { x1: left, x2: right, y1: y, y2: y, class: "target weight" }));
+      }
+      const line = (c, key, kind) => {
+        const points = c.time_s.map((sec, i) =>
+          `${x(sec).toFixed(1)},${series[key].y(c[key][i]).toFixed(1)}`);
+        root.append(svg("polyline", { points: points.join(" "), class: `${kind} ${key}` }));
+      };
+      for (const key of plotted) {
+        if (reference?.[key]?.length) line(reference, key, "reference");
+      }
+      for (const key of plotted) line(curve, key, key === axis && together ? "active" : "series");
+      const cursor = svg("line", { y1: top, y2: bottom, class: "cursor" });
+      cursors.push(cursor);
+      root.append(cursor);
+      for (const key of plotted) {
+        dots[key] = marker(key, 0, 0, 4);
+        root.append(dots[key]);
+      }
+      const follow = (event) => {
+        const box = root.getBoundingClientRect();
+        const pos = (event.clientX - box.left) * width / box.width;
+        show(curve.time_s[nearest(curve.time_s, (pos - left) / (right - left) * end)]);
+      };
       root.addEventListener("pointermove", follow);
       root.addEventListener("pointerdown", follow);
-      root.addEventListener("pointerleave", () => show(null));
+      root.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") show(null); });
+      root.addEventListener("pointerup", () => { if (live) show(null); });
+      root.addEventListener("pointercancel", () => show(null));
       root.addEventListener("blur", () => show(null));
       root.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") show(null);
         const move = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
         if (!move) return;
         event.preventDefault();
-        const from = this._cursor ?? (move > 0 ? -1 : curve.time_s.length);
-        show(Math.max(0, Math.min(curve.time_s.length - 1, from + move)));
+        const times = curve.time_s;
+        const from = this._cursor != null ? nearest(times, this._cursor) : move > 0 ? -1 : times.length;
+        show(times[Math.max(0, Math.min(times.length - 1, from + move))]);
       });
+      chart.append(root);
+    };
+    for (const group of groups) {
+      chart.append(el("div", { class: "keys" }, group.map(legend)));
+      if (!together) draw(group, group === groups.at(-1));
     }
-    show(null);
-
-    const legend = reference && el(
-      "p",
-      { class: "legend" },
-      el("span", { class: "key this" }, this._t.thisShot),
-      el("span", { class: "key good" }, `${this._t.lastGood} (${this._when(good.at, true)})`),
-    );
-    return el("div", { class: `chart${live ? " live" : ""}` }, legend, root);
+    if (together) {
+      draw(keys, true);
+      chart.append(el("label", { class: "picker" }, t.axis,
+        el("select", { "data-key": "axis", onchange: (e) => changeAxis(e.target.value) },
+          keys.map((key) => el("option", { value: key, selected: key === axis }, `${labels[key]} (${unit[key]})`)))));
+    }
+    const hints = el("div", { class: "hints" });
+    if (target > 0) hints.append(el("span", { class: "weight setpoint" }, `${t.goal} ${this._number(target)} g`));
+    if (range) hints.append(el("span", { class: range.measure },
+      `${labels[range.measure]} · ${t.good} ${this._number(range.from)}–${this._number(range.to)} ${unit[range.measure]}`));
+    if (good) hints.append(this._button(t.compare, () => {
+      this._compare = !this._compare;
+      this._renderShot();
+    }, { class: "outline", key: "compare", "aria-pressed": String(compare) },
+    icon("wave"), `${t.template} · ${this._when(good.at, true)}`));
+    chart.append(hints);
+    show(this._cursor);
+    return chart;
   }
+
 
   // ------------------------------------------------------------------ Bewertung und Rat
 
   _renderRate() {
     const shot = this._shot;
-    if (!shot || this._live || !this._barista.may_change) {
+    if (!shot || this._live || !this._barista.may_change || this._shotDraft) {
       this._swap("rate");
       return;
     }
     const rate = (taste, strength) => this._do("rate", { shot: shot.id, taste, strength });
-    this._swap(
-      "rate",
-      el("h3", {}, this._t.howWasIt),
+    const open = this._moreTastes || TASTES.indexOf(shot.taste) > 2;
+    this._swap("rate",
+      el("h3", {}, this._t.ask),
       shot !== this._barista.shots[0] &&
         el("p", { class: "facts" }, `${this._when(shot.at)} · ${this._combination(shot.beans, shot.profile)}`),
-      el(
-        "div",
-        { class: "chips" },
-        TASTES.map((taste) =>
+      el("div", { class: "tastes" },
+        TASTES.slice(0, open ? TASTES.length : 3).map((taste, i) =>
           this._button(this._taste(taste), () => rate(taste === shot.taste ? null : taste, "normal"), {
-            class: "chip",
-            key: `taste-${taste}`,
-            "aria-pressed": String(taste === shot.taste),
-          }),
-        ),
+            class: "outline", key: `taste-${taste}`, "aria-pressed": String(taste === shot.taste),
+          }, i < 3 && icon(["heart", "lemon", "bean"][i]), this._taste(taste))),
+        TASTES.indexOf(shot.taste) <= 2 && this._button(this._t.tasteMore, () => {
+          this._moreTastes = !open;
+          this._renderRate();
+        }, { class: "outline", key: "more-tastes", "aria-expanded": String(open) },
+        icon("more"), open ? this._t.less : this._t.tasteMore),
       ),
       shot.taste && shot.taste !== "good" && [
         el("p", { class: "facts" }, this._t.howMuch),
-        this._segments(
-          this._t.howMuch,
+        this._segments(this._t.howMuch,
           ["mild", "normal", "strong"].map((strength) => [strength, this._t[strength]]),
-          shot.strength,
-          (strength) => rate(shot.taste, strength),
-        ),
+          shot.strength, (strength) => rate(shot.taste, strength)),
       ],
     );
   }
 
+
   _renderAdvice() {
     const shot = this._shot;
     if (!this._barista) {
+      this._swap("advice");
+      return;
+    }
+    if (this._live && !this._shotDraft) {
       this._swap("advice");
       return;
     }
@@ -1729,26 +2026,28 @@ class RoxyBaristaCard extends HTMLElement {
 
   _select(id) {
     if (this._shotDraft) {
+      this._navigate("shot");
       this._sections.shot.querySelector("form")?.scrollIntoView({ block: "nearest" });
       this.dispatchEvent(new CustomEvent("hass-notification", {
         detail: { message: this._t.finishEdit }, bubbles: true, composed: true,
       }));
       return;
     }
+    this._page = "shot";
+    this._cursor = null;
+    this._moreTastes = false;
     this._selected = id;
     this._shotDraft = null;
     this._outdated = false;
     this._confirming = null;
     this._render();
-    if (this._sections.shot.getBoundingClientRect().top < 0) {
-      this._sections.shot.scrollIntoView({ block: "start", behavior: "smooth" });
-    }
+    this._scrollTop();
   }
 
   _renderHistory() {
     const { shots = [], beans = [], current } = this._barista ?? {};
     if (!shots.length) {
-      this._swap("history");
+      this._swap("history", el("h3", {}, this._t.history), el("p", { class: "empty" }, this._t.emptyHistory));
       return;
     }
     const filters = [
@@ -1769,6 +2068,7 @@ class RoxyBaristaCard extends HTMLElement {
     };
     this._swap(
       "history",
+      this._live && el("p", { class: "facts" }, this._t.liveHint),
       el(
         "div",
         { class: "title" },
@@ -1782,6 +2082,18 @@ class RoxyBaristaCard extends HTMLElement {
           this._renderHistory();
         }, { class: "quiet" }),
     );
+  }
+
+  _temperaturePreview(shot) {
+    const values = shot.temp_preview;
+    if (!values?.length) return null;
+    const { bottom, top } = temperatureScale({ temp: values });
+    const points = values.map((value, i) =>
+      `${1 + (i * 70) / Math.max(1, values.length - 1)},${21 - ((value - bottom) / (top - bottom)) * 20}`);
+    const graph = svg("svg", { width: 72, height: 22, "aria-hidden": "true" });
+    graph.append(svg("polyline", { class: "heat", points: points.join(" ") }));
+    return el("span", { class: "preview", title: this._t.meanTemp },
+      graph, `${this._t.brewTemp} Ø ${this._number(shot.brew_temp)} °C`);
   }
 
   _row(shot) {
@@ -1798,7 +2110,7 @@ class RoxyBaristaCard extends HTMLElement {
       this._button(
         String(shot.id),
         () => this._select(shot.id),
-        { class: "row", key: `row-${shot.id}`, "aria-current": shot === this._shot ? "true" : undefined },
+        { class: "row", disabled: !!this._live, key: `row-${shot.id}`, "aria-current": shot === this._shot ? "true" : undefined },
         el(
           "span",
           { class: "main" },
@@ -1810,6 +2122,7 @@ class RoxyBaristaCard extends HTMLElement {
         el("span", { class: `taste ${shot.taste === "good" ? "good" : ""}` },
           shot.taste ? this._taste(shot.taste) : this._t.unrated),
         el("span", { class: "facts" }, facts.filter(Boolean).join(" · ")),
+        this._temperaturePreview(shot),
       ),
       !shot.saved && this._barista.may_change && this._button(this._t.saveShot, () =>
         this._do("shot/update", { shot: shot.id, saved: true }), {
@@ -1826,22 +2139,10 @@ class RoxyBaristaPanel extends HTMLElement {
     if (this._card) return;
     const style = document.createElement("style");
     style.textContent = PANEL_STYLE;
-    this._menu = el(
-      "button",
-      {
-        type: "button",
-        class: "menu",
-        onclick: () => this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true })),
-      },
-      icon("menu"),
-    );
     this._card = document.createElement("roxy-barista-card");
     this._card.setConfig({});
-    this.attachShadow({ mode: "open" }).append(
-      style,
-      el("div", { class: "bar" }, this._menu, "Barista"),
-      el("main", {}, this._card),
-    );
+    this._card.setAttribute("panel", "");
+    this.attachShadow({ mode: "open" }).append(style, this._card);
     this._update();
   }
 
@@ -1852,95 +2153,114 @@ class RoxyBaristaPanel extends HTMLElement {
 
   set narrow(narrow) {
     this.toggleAttribute("narrow", Boolean(narrow));
+    this._update();
   }
 
   _update() {
     if (!this._card || !this._hass) return;
     this._card.hass = this._hass;
-    this._menu.setAttribute("aria-label", this._card._t.menu);
+    this._card.toggleAttribute("narrow", this.hasAttribute("narrow"));
   }
 }
 
 const STYLE = `
 :host {
-  display: block;
-  --ink: var(--primary-text-color, #191919);
-  --soft: var(--secondary-text-color, #666);
-  --line: var(--divider-color, #e7e7e7);
-  --surface: var(--ha-card-background, var(--card-background-color, #fff));
-  --accent: var(--primary-color, #257de0);
-  --on-accent: var(--text-primary-color, #fff);
-  --series: #257de0;
-  --good: #0aac23;
-  --warning: #fbb315;
-  --danger: var(--error-color, #dc3c3d);
-  --bean-light: #c08a55;
-  --bean-medium: #8a5a33;
-  --bean-dark: #4a2c1a;
+  display: block; min-width: 0;
+  --ink: #252722; --soft: #62665f; --line: #e4e3dc; --surface: #fffefa; --muted: #f6f5f0;
+  --bg: #f4f3ef; --accent: #a44220; --on-accent: white; --action: #a44220;
+  --heat: #b7451e; --weight: #2c60bc; --pressure: #146e60; --flow: #8550aa;
+  --good: #32734f; --wash: #edf4ec; --warning: #ad6d22; --danger: #be3939;
+  --bean-light: #c08a55; --bean-medium: #8a5a33; --bean-dark: #4a2c1a;
+  --serif: "Iowan Old Style", Georgia, serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
 }
-:host([dark]) { --series: #338ced; --bean-light: #d3a06c; --bean-medium: #a06d42; --bean-dark: #6f4830; }
+:host([panel]) { background: var(--bg); min-height: 100%; }
+:host([dark]) {
+  color-scheme: dark;
+  --bg: #141614; --surface: #20231f; --ink: #f7f4ed; --soft: #bbc0b6; --line: #3b4039;
+  --muted: #292d28; --accent: #f3a277; --action: #ad4521;
+  --heat: #ffa271; --weight: #85b3ff; --pressure: #66d5b9; --flow: #c499f6;
+  --good: #91d7a1; --wash: #29392e; --warning: #eab354; --bean-light: #d3a06c; --bean-medium: #a06d42;
+}
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 ha-card {
-  display: block;
-  container-type: inline-size;
-  color: var(--ink);
-  background: var(--surface);
-  font-size: 14px;
-  line-height: 1.5;
+  display: block; container: shell / inline-size; color: var(--ink); background: var(--bg);
+  font-size: 15px; line-height: 1.45; overflow-wrap: anywhere;
 }
+:host([panel]) ha-card { border: 0; border-radius: 0; box-shadow: none; }
 h2, h3, p, dl, dd, ul { margin: 0; padding: 0; }
-h2 { font-size: 20px; font-weight: 600; flex: 1; }
-h3 { font-size: 13px; font-weight: 500; color: var(--soft); }
-.facts, .when, .empty { color: var(--soft); }
+h2 { font: bold 33px/1 var(--serif); letter-spacing: -.05em; }
+h3 { font-size: 18px; font-weight: 630; letter-spacing: -.02em; }
+.facts, .when, .empty, .blend { color: var(--soft); font-size: 14px; }
 .icon { width: 20px; height: 20px; fill: currentColor; flex: none; }
-
-header { display: flex; align-items: center; gap: 10px; padding: 16px 16px 0; }
-header .icon { width: 24px; height: 24px; }
-.status { display: flex; align-items: center; gap: 8px; color: var(--soft); text-align: end; }
-.status::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--line); flex: none; }
-.status.ready::before { background: var(--good); }
+.icon.stroke { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.layout {
+  display: grid; --gap: 24px; --pad: 30px;
+  --edge: max(4%, (100% - 1112px) / 2);
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas: "brand nav controls" "content content content";
+  grid-template-rows: auto 1fr;
+}
+:host([panel]) .layout { min-height: 100dvh; }
+.brand, .nav, .controls {
+  background: var(--surface); display: flex; align-items: center; gap: 12px;
+  border-bottom: 1px solid var(--line); min-height: 78px;
+}
+.brand { grid-area: brand; padding-inline: max(4cqw, (100cqw - 1112px) / 2) 32px; gap: 9px; }
+.brand > .icon { width: 35px; height: 35px; color: var(--accent); }
+.menu { display: none !important; }
+:host([panel][narrow]) .menu { display: grid !important; margin-left: -6px; }
+.nav { grid-area: nav; }
+.nav button {
+  color: var(--soft); display: flex; align-items: center; justify-content: center;
+  font-weight: 550; gap: 8px; padding: 0 10px; align-self: stretch; position: relative;
+}
+.nav button[aria-current] { color: var(--accent); }
+.nav button[aria-current]::after {
+  content: ""; height: 3px; position: absolute; inset: auto 4px -1px; background: currentColor;
+}
+.controls {
+  grid-area: controls; justify-content: end; padding-right: max(4cqw, (100cqw - 1112px) / 2);
+  font-size: 14px; min-width: 0;
+}
+.controls .header { min-width: 0; }
+.status { display: flex; align-items: center; gap: 9px; text-align: end; }
+.status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--soft); flex: none; }
+.status.ready::before { background: var(--good); box-shadow: 0 0 0 4px var(--wash); }
 .status.heating::before { background: var(--warning); }
 .status.problem::before { background: var(--danger); }
-.status.brewing::before { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
-@keyframes pulse { 50% { opacity: .3; } }
-@media (prefers-reduced-motion: reduce) { .status::before { animation: none !important; } }
-
-section.notice {
-  flex-direction: row; margin: 16px 16px 0; padding: 12px; border-radius: 12px;
-  background: color-mix(in srgb, var(--warning) 16%, transparent);
+.status.brewing::before { background: var(--heat); }
+.content { grid-area: content; padding: 32px var(--edge); min-width: 0; }
+.body { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(305px, 1fr); align-items: start; gap: var(--gap); }
+.instrument, .beans, .history, .rate, .full, .goal, .hint, .app, .notice {
+  background: var(--surface); border-radius: 20px; border: 1px solid var(--line);
+  padding: var(--pad); min-width: 0; box-shadow: 0 4px 14px #51432204;
 }
-
-section.scale {
-  flex-flow: row wrap; align-items: center; gap: 4px 10px; margin: 16px 16px 0; padding: 10px 12px;
-  border: 1px solid var(--line); border-radius: 12px; font-variant-numeric: tabular-nums;
-}
-section.app {
-  flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; margin: 16px 16px 0;
-}
-.app h3 { color: var(--ink); font-size: 14px; }
-.app .facts { font-size: 12px; }
+section, .side { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.side, .choice { gap: 20px; }
+.instrument { container-type: inline-size; }
+.beans, .history { max-width: 760px; margin: auto; gap: 22px; }
+ha-card:not([data-page="beans"]) .beans, ha-card:not([data-page="history"]) .history,
+ha-card:not([data-page="shot"]) .body { display: none; }
+.notice, .app { display: flex; flex-direction: row; align-items: center; padding: 16px; margin-bottom: 16px; }
+.notice { background: color-mix(in srgb, var(--warning) 12%, var(--surface)); }
+.controls .scale { display: flex; flex-direction: row; gap: 7px; align-items: center; border-left: 1px solid var(--line); padding-left: 14px; }
+.scaleDetails { flex-direction: row; align-items: center; padding: 12px 16px; }
+ha-card:not(.settings-open):not(.retrying) .scaleDetails { display: none; }
+.scale strong { font-weight: 500; white-space: nowrap; }
+.scale .icon { width: 18px; }
+.settings { color: var(--soft); }
+.settings-open .settings { color: var(--accent); }
+ha-card:not(.settings-open):not(.released) .app { display: none; }
+.app { justify-content: space-between; }
+.app h3 { font-size: 16px; }
 .switch { flex: none; width: 52px; height: 32px; padding: 3px; border-radius: 16px; border: 1px solid var(--soft); }
-.switch span { display: block; width: 24px; height: 24px; border-radius: 50%; background: var(--soft); transition: transform .15s; }
-.switch[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
+.switch span { display: block; width: 24px; height: 24px; border-radius: 50%; background: var(--soft); }
+.switch[aria-checked="true"] { background: var(--action); border-color: var(--action); }
 .switch[aria-checked="true"] span { background: var(--on-accent); transform: translateX(20px); }
-@media (prefers-reduced-motion: reduce) { .switch span { transition: none; } }
-.scale .icon { color: var(--soft); }
-.scale strong { font-size: 20px; font-weight: 600; line-height: 1.3; }
-.scale .facts { margin-inline-start: auto; }
 
-.body { display: flex; flex-direction: column; gap: 24px; padding: 16px; }
-.column { display: contents; }
-section { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
-.beans { order: 1; } .shot { order: 2; } .rate { order: 3; } .advice { order: 4; } .history { order: 5; }
-@container (min-width: 760px) {
-  .body { flex-direction: row; gap: 32px; padding: 20px 24px 24px; }
-  header { padding: 20px 24px 0; }
-  section.notice, section.scale, section.app { margin: 20px 24px 0; }
-  .column { display: flex; flex-direction: column; gap: 28px; flex: 1 1 0; min-width: 0; }
-  .column + .column { flex-grow: 1.35; }
-  section { order: 0 !important; }
-}
 
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; border: 0; background: none; padding: 0; }
@@ -1996,12 +2316,7 @@ select option { color: var(--ink); background: var(--surface); }
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
   padding: 12px; border: 1px solid var(--line); border-radius: 12px;
 }
-.assignment {
-  display: grid; gap: 10px; padding: 14px; border-radius: 12px;
-  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
-}
-.assignment .chips { max-height: 180px; overflow-y: auto; padding: 3px; }
-.assignment .primary, .facts, .saved, .when { overflow-wrap: anywhere; }
+
 .pending { color: var(--accent); }
 .saved { display: flex; gap: 8px; }
 .editor [role="alert"] { color: var(--danger); }
@@ -2023,35 +2338,209 @@ select option { color: var(--ink); background: var(--surface); }
 .title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .title h3 { color: var(--ink); font-size: 16px; font-weight: 600; }
 .title .quiet, .title .segments { margin-inline-start: auto; }
-.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.tiles dt { color: var(--soft); }
-.tiles dd { font-size: 20px; font-weight: 600; line-height: 1.3; white-space: nowrap; }
-.tiles .reference { font-size: 12px; font-weight: 400; color: var(--soft); white-space: normal; }
-@container (max-width: 420px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
 
+.split, .plotbar, .keys, .hints, .instant, .prepared, .picker { display: flex; align-items: center; gap: 10px; }
+.split, .keys, .plotbar { justify-content: space-between; }
+.prepared { color: var(--good); font-weight: 550; font-size: 14px; }
+.heading h3, .history .title h3, .beans > .title:first-child h3 {
+  font: 600 36px/1.14 var(--serif); letter-spacing: -.042em;
+}
+.heading .when { margin-top: 5px; }
+button.outline, .primary, .quiet, .danger, .chip { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; }
+button.primary, .chip[aria-pressed="true"] { background: var(--action); border-color: var(--action); color: white; }
+button.outline[aria-pressed="true"] { color: var(--pressure); background: var(--wash); border-color: currentColor; }
+button.star[aria-pressed="true"] .icon, .saved .icon, .row .icon { color: var(--accent); fill: var(--accent); }
+.star { flex: none; font-size: 14px; }
+.recipe-facts { font-size: 13px; }
+.actions { font-size: 14px; }
+.history li .row { border-radius: 12px; padding: 14px 12px; }
+.history .row[aria-current] { background: var(--wash); }
+.history .segments, .segments { flex-wrap: wrap; }
+.history .row .facts { margin-top: 4px; }
+.beans .mill { padding-block: 4px; }
+.stepper .round, .round { width: 40px; height: 40px; }
+.tastes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tastes .outline { font-size: 14px; min-height: 46px; padding: 6px; overflow-wrap: anywhere; }
+.tastes .stroke { width: 18px; color: var(--soft); }
+.compact { display: none; }
+.recipe.full {
+  background-image: url("data:image/svg+xml,${coffeeBranch()}"); background-repeat: no-repeat;
+  background-size: clamp(88px, 10cqw, 125px) auto; background-position: top right;
+}
+.side .recipe, .side .rate, .side .goal { padding: clamp(18px, 2.2vw, 26px); }
+.full .summary { padding-right: clamp(63px, 7.5cqw, 95px); min-height: 114px; }
+.eyebrow {
+  display: flex; align-items: center; gap: 7px; color: var(--accent); text-transform: uppercase;
+  letter-spacing: .1em; font-weight: 650; font-size: 11.5px; margin-bottom: 20px;
+}
+.eyebrow .stroke { width: 17px; }
+.recipe h3 { font: 600 31px/1.16 var(--serif); letter-spacing: -.04em; }
+.blend { margin-top: 5px; }
+.blend strong { color: var(--ink); font-weight: 600; }
+.recipe .facts { margin-top: 4px; }
+.full .primary { width: 100%; min-height: 48px; margin-top: 17px; font-weight: 600; }
+.alternatives { color: var(--soft); font-size: 13px; margin-top: 20px; }
+.pairs { display: grid; gap: 8px; margin-top: 10px; }
+.pair {
+  min-height: 45px; font-size: 14px; font-weight: 540; padding: 7px 10px;
+  border: 1px solid var(--line); border-radius: 11px; display: flex; text-align: left; gap: 9px; align-items: center;
+}
+.pair .icon { color: var(--accent); width: 17px; }
+.pair .icon:last-child { margin-left: auto; }
+.pair em { color: var(--soft); font-weight: 400; font-style: normal; }
+.full .pair em::before { content: " · "; }
+.pair:hover, .nav button:hover { color: var(--accent); background: var(--muted); }
+.goal .measure { font-size: 42px; }
+.goal progress { width: 100%; accent-color: var(--pressure); }
+.advice {
+  padding: 14px 18px; background: var(--wash); border-radius: 12px; margin-top: 14px;
+  font-size: 14px; gap: 5px;
+}
+.advice h3 { font-size: 13px; font-weight: 500; color: var(--soft); }
+.advice .headline { color: var(--good); font-size: 17px; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); margin: 8px 0 6px; padding: 21px 0; border-block: 1px solid var(--line); }
+.tiles div + div { border-left: 1px solid var(--line); padding-left: 4cqw; }
+.tiles dt { color: var(--soft); font-size: 13px; font-weight: 520; margin-bottom: 4px; }
+.tiles dd { font-size: clamp(22px,6cqw,39px); line-height: 1.15; font-weight: 540; letter-spacing: -.05em; }
+.measure small { font-size: .54em; font-weight: 450; color: var(--soft); letter-spacing: 0; }
+.tiles .reference { display: block; font-size: 12px; font-weight: 400; color: var(--soft); letter-spacing: 0; }
+.live { margin-top: 4px; padding: 18px 0; border-block: 1px solid var(--line); }
+.live .tiles { grid-template-columns: repeat(2, minmax(0,1fr)); padding: 0; border: 0; margin: 0; }
+.live .tiles dd { font-size: clamp(40px,13cqw,82px); font-weight: 490; }
+.instant { color: var(--soft); margin-top: 12px; font-size: 14px; gap: 4px 16px; flex-wrap: wrap; }
+.instant .measure, .instant small { font-size: inherit; color: var(--ink); font-weight: 540; }
 .chart { min-width: 0; }
-.chart.loading { height: 466px; }
-.chart .temperature { fill: none; stroke: var(--bean-light); stroke-width: 1.6; }
-.chart svg { display: block; max-width: 100%; touch-action: pan-y; border-radius: 6px; }
-.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; color: var(--soft); margin-bottom: 6px; }
-.key { display: flex; align-items: center; gap: 8px; }
-.key::before { content: ""; width: 18px; height: 2px; background: var(--series); flex: none; }
-.key.good::before { background: var(--soft); opacity: .6; }
-.chart text { font-size: 12px; fill: var(--soft); }
-.chart .name { fill: var(--ink); font-weight: 500; font-size: 13px; }
-.chart .readout { text-anchor: end; font-variant-numeric: tabular-nums; }
-.reading .readout { fill: var(--ink); }
-.chart .end { text-anchor: end; } .chart .middle { text-anchor: middle; }
-.chart .tick { font-variant-numeric: tabular-nums; }
-.grid { stroke: var(--line); } .axis { stroke: var(--soft); opacity: .5; }
-.range { fill: var(--good); opacity: .1; }
-.target { stroke: var(--soft); stroke-width: 1.5; stroke-dasharray: 6 4; }
-polyline { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-polyline.this { stroke: var(--series); }
-polyline.good { stroke: var(--soft); opacity: .6; }
-.dot { fill: var(--series); stroke: var(--surface); stroke-width: 2; visibility: hidden; }
-.cursor { stroke: var(--soft); visibility: hidden; }
-.reading .dot, .reading .cursor, .live .dot { visibility: visible; }
+.chart.loading { height: 410px; }
+.plotbar { font-size: 13px; color: var(--soft); flex-wrap: wrap; gap: 5px; }
+.plotbar .segments { background: var(--muted); }
+.plotbar button { padding: 0 10px; min-height: 34px; font-weight: 550; }
+.plotbar button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 4px #18130321; }
+.setpoint { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 6px; }
+.setpoint::before { content: ""; width: 16px; border-bottom: 2px dashed var(--heat); }
+.stamp { min-width: 56px; padding-inline-start: 7px; border-inline-start: 1px solid var(--line); text-align: end; }
+.keys { margin-top: 14px; font-size: 14px; font-weight: 550; }
+.combined .keys + .keys { margin-top: 2px; }
+.legend { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; line-height: 1.5; }
+.legend strong { color: var(--ink); font-weight: 570; }
+.legend:nth-child(2) { flex-direction: row-reverse; text-align: end; }
+.ref-value { display: block; color: var(--soft); font-weight: 400; font-size: 12px; }
+button.legend { min-height: 34px; border-radius: 6px; }
+button.legend[aria-pressed="true"] { background: var(--muted); box-shadow: 0 0 0 4px var(--muted); }
+.temp { color: var(--heat); }
+.pressure { color: var(--pressure); }
+.flow { color: var(--flow); }
+.weight { color: var(--weight); }
+.plot { display: block; width: 100%; height: auto; touch-action: pan-y; cursor: crosshair; margin: 4px 0 0; }
+.plot text { fill: currentColor; font-size: 12px; font-variant-numeric: tabular-nums; }
+.plot text:not([class]) { fill: var(--soft); }
+.grid { stroke: var(--line); }
+.grid.vertical { stroke-dasharray: 2 4; opacity: .65; }
+.target { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-dasharray: 5 5; opacity: .7; }
+.target.weight { stroke-dasharray: 2 4; }
+polyline { fill: none; stroke: currentColor; stroke-width: 2.45; stroke-linejoin: round; stroke-linecap: round; }
+.combined .series { stroke-width: 2; }
+.combined .active { stroke-width: 3; }
+polyline.reference { stroke-width: 1.6; stroke-dasharray: 7 3; opacity: .46; }
+polyline.heat { color: var(--heat); stroke-width: 2; }
+.mark { fill: currentColor; stroke: var(--surface); stroke-width: 1.5; }
+.cursor { stroke: var(--soft); stroke-dasharray: 3 3; pointer-events: none; }
+.hints {
+  flex-wrap: wrap; gap: 6px 16px; margin-top: 13px; padding: 11px 14px;
+  font-size: 13px; font-weight: 520; color: var(--soft); background: var(--wash); border-radius: 12px;
+}
+.hints:empty { display: none; }
+.hints .setpoint { margin: 0; }
+.hints .weight::before { border-style: dotted; border-width: 0 0 2px; border-color: currentColor; }
+.hints button { margin-left: auto; min-height: 36px; }
+.picker { font-size: 13px; margin-top: 13px; color: var(--soft); justify-content: center; }
+.picker select { max-width: 70%; }
+@container (max-width: 960px) {
+  .layout { --pad: 21px; --gap: 16px; --edge: 2.5%; }
+  .brand { padding-inline: 2.5cqw 15px; }
+  .nav { gap: 4px; }
+  .nav button { padding: 0 6px; font-size: 14px; }
+  .controls { gap: 9px; padding-right: 2.5cqw; }
+  .controls .scale { padding-left: 8px; }
+  .recipe h3 { font-size: 27px; }
+}
+@container (max-width: 800px) {
+  .layout {
+    grid-template-areas: "brand controls" "content content" "nav nav";
+    grid-template-columns: auto 1fr; grid-template-rows: auto 1fr auto;
+  }
+  .nav { position: sticky; bottom: 0; z-index: 3; border-top: 1px solid var(--line); min-height: 58px; gap: 0; }
+  .nav button { flex: 1; flex-direction: column; font-size: 12px; gap: 3px; padding: 6px; }
+  .nav button[aria-current]::after { display: none; }
+  .brand, .controls { min-height: 62px; font-size: 13px; gap: 7px; }
+  .brand { padding-right: 5px; }
+  .brand h2 { font-size: 26px; }
+  .brand > .icon { width: 28px; height: 28px; }
+  .controls .scale { font-size: 12px; gap: 4px; }
+  .content { padding: 0; }
+  .body { display: flex; flex-direction: column; gap: 12px; }
+  .body > * { width: 100%; }
+  .instrument { border-radius: 0; border-width: 0 0 1px; }
+  .side { padding: 0 12px 12px; gap: 12px; }
+  .choice { gap: 12px; }
+  .has-compact .full { display: none; }
+  .has-compact .choice:not(:has(.hint)) { display: none; }
+  .recipe.full { background-size: 109px; }
+  .full .summary { min-height: 105px; padding-right: 79px; }
+  .eyebrow { margin-bottom: 10px; }
+  .history, .beans { border: 0; border-radius: 0; }
+  .app, .notice { margin: 8px; }
+}
+@container (max-width: 520px) {
+  .layout { --pad: 17px; }
+  .controls .scale .icon { width: 15px; }
+  .history .row .taste { font-size: 13px; }
+  .heading h3, .history .title h3, .beans > .title:first-child h3 { font-size: 28px; }
+  .star span { display: none; }
+  .star { padding: 0; width: 44px; }
+  .when { font-size: 13px; }
+  .shot { gap: 13px; }
+  .tiles { padding: 14px 0; margin: 2px 0; }
+  .tiles div + div { padding-left: 2.8cqw; }
+  .tiles dt { font-size: 12px; }
+  .tiles dd { font-size: clamp(20px,7cqw,30px); }
+  .tiles dd.reference { font-size: 11px; }
+  .live .tiles dd { font-size: clamp(37px,14cqw,59px); }
+  .instant { gap: 6px 12px; font-size: 13px; }
+  .keys { margin-top: 10px; font-size: 12.5px; gap: 4px; }
+  .legend { gap: 4px; }
+  .plot { margin-top: 2px; }
+  .plotbar { font-size: 12px; }
+  .plotbar .segments { padding: 2px; }
+  .plotbar button { padding: 0 7px; min-height: 36px; }
+  .stamp { min-width: 48px; }
+  .hints { font-size: 12px; gap: 6px 10px; }
+}
+@container (max-width: 340px) {
+  .plotbar button { padding-inline: 5px; font-size: 11.5px; }
+  .keys { font-size: 11.5px; }
+  .legend { gap: 3px; }
+  .heading h3 { font-size: 25px; }
+  .tiles dd { font-size: 19px; }
+  .status { font-size: 12px; }
+  .brand > .icon { display: none; }
+}
+@container (max-width: 275px) {
+  .tiles { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .tiles div:nth-child(3) { border: none; padding: 0; }
+  .layout { --pad: 10px; }
+}
+@container shell (max-width: 800px) {
+  .compact { display: block; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+  .compact .intro { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .compact h3 { font-weight: 630; line-height: 1.25; font-family: inherit; font-size: 17px; }
+  .compact .blend { margin-top: 2px; font-size: 12px; }
+  .compact .primary { font-size: 14px; flex: none; min-height: 46px; }
+  .compact .pairs { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .compact .pair { background: var(--muted); font-size: 13px; line-height: 1.25; text-align: center; justify-content: center; }
+  .compact em { display: block; font-size: 12px; }
+}
+
+
 details summary { cursor: pointer; color: var(--soft); min-height: 28px; }
 details { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -2067,6 +2556,7 @@ ul { list-style: none; }
 }
 .row .main { overflow-wrap: anywhere; }
 .row .facts { grid-column: 1 / -1; font-size: 13px; }
+.row .preview { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px; font-size: 12px; }
 .row[aria-current] { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .taste { color: var(--soft); }
 .taste.good { color: var(--ink); }
@@ -2075,16 +2565,6 @@ ul { list-style: none; }
 
 const PANEL_STYLE = `
 :host { display: block; min-height: 100%; background: var(--primary-background-color); }
-.bar {
-  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 12px;
-  height: var(--header-height, 56px); padding: 0 16px; font-size: 20px;
-  background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, #fff);
-}
-.menu { display: none; width: 40px; height: 40px; margin-inline-start: -8px; border: 0; background: none; color: inherit; cursor: pointer; }
-.menu .icon { width: 24px; height: 24px; fill: currentColor; }
-:host([narrow]) .menu { display: grid; place-items: center; }
-main { max-width: 1160px; margin: 0 auto; padding: 24px; }
-:host([narrow]) main { padding: 8px; }
 `;
 
 if (!customElements.get("roxy-barista-card")) {

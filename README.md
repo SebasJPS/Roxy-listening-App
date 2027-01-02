@@ -8,7 +8,7 @@ Protokoll, Parser-Logik und der Testbezug stammen aus [jeurgen/roxy-display](htt
 
 <a href="https://buymeacoffee.com/sebasbe"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="45"></a>
 
-![Die Seite Roxy: links Bohnen, Rat, Bewertung und Verlauf, rechts der letzte Bezug mit Kurven für Druck, Fluss und Gewicht](docs/barista.png)
+![Letzter Bezug mit Temperatur und Gewicht oben, Druck und Fluss unten sowie Bohnenwahl und Bewertung rechts](docs/barista.png)
 
 ## Der Barista
 
@@ -60,16 +60,17 @@ Auf der Seite „Roxy“ kannst du Sorten umbenennen und löschen. Beim Löschen
 ### Brühprofile und Bohnenwechsel
 
 - **Einrichten** – Das Profil **Standard** enthält die bisherigen Bezüge und Mahlgrade einer Sorte. Über den Stift kannst du es z. B. in „Espresso“ umbenennen. Mit **Neues Profil** legst du weitere Zubereitungen an. Beim Siebgewicht gilt die Einstellung der Integration, wenn du das Feld leer lässt. Löschen kannst du ein leeres Profil, solange der Sorte ein weiteres bleibt.
-- **Vor dem Bezug** – Tippe auf die Bohne oder das Profil, auch wenn die Auswahl vom letzten Mal noch passt. Das Häkchen zeigt die Vorauswahl für genau einen Kaffee. Ein Spülgang verbraucht sie nicht. Sobald die Pumpe läuft, gilt eine neue Auswahl für die nächste Tasse.
-- **Nach dem Bezug** – Ohne Vorauswahl zeichnet Roxy trotzdem auf. Die letzte Kombination ist ein Vorschlag. Tippe auf **Bestätigen** oder direkt auf die richtige Kombination aus Bohne und Profil. Noch nicht bestätigte Bezüge findest du unter **Verlauf → Offen**. Zuordnen und dauerhaft speichern sind unabhängig voneinander.
+- **Vor dem Bezug** – Wähle unter **Bohnen** die Bohne und das Profil für genau einen Kaffee. Das Häkchen zeigt die Vorauswahl. Ein Spülgang verbraucht sie nicht. Sobald die Pumpe läuft, gilt eine neue Auswahl für die nächste Tasse.
+- **Nach dem Bezug** – Ohne Vorauswahl zeichnet Roxy trotzdem auf. Tippe auf **Bestätigen**, wenn der Vorschlag passt, oder direkt auf die richtige Kombination aus Bohne und Profil. Noch nicht bestätigte Bezüge findest du unter **Verlauf → Offen**. Zuordnen und dauerhaft speichern sind unabhängig voneinander.
+- **Vertippt?** – Mit **Rückgängig** nimmst du die letzte Zuordnung zurück, solange der Bezug unverändert ist und die Integration nicht neu geladen wurde. Eine Vorauswahl für den nächsten Kaffee bleibt erhalten.
 
 Die Profile sind Namen und Einstellungen für den Barista in Home Assistant. Das Maschinenprofil wählst du weiterhin an der Roxy. Die Integration liest dessen Namen nicht aus.
 
 ### Bezüge speichern und wiederholen
 
-Jeder Bezug, den Home Assistant mitliest, landet von selbst im Verlauf. Mit dem **Stern** in der Zeile behältst du ihn dauerhaft. Über **Bezug speichern** kannst du ihm auch einen Namen und eine Notiz geben. Ein offenes Formular bleibt bei der gewählten Tasse, auch wenn schon die nächste läuft. Gespeicherte Bezüge werden nie automatisch gelöscht und haben im Verlauf einen eigenen Filter.
+Jeder Bezug, den Home Assistant mitliest, landet von selbst im Verlauf. Tippe beim Bezug oder in seiner Verlaufszeile auf den **Stern**, um ihn dauerhaft zu behalten. Über **Name & Notiz** oder bei gespeicherten Bezügen über **Bearbeiten** kannst du ihm einen Namen und eine Notiz geben. Ein offenes Formular bleibt bei der gewählten Tasse, auch wenn schon die nächste läuft. Gespeicherte Bezüge werden nie automatisch gelöscht und haben im Verlauf einen eigenen Filter.
 
-Die Karte zeigt den letzten Bezug der gewählten Bohne und des gewählten Profils. Einen früheren Bezug öffnest du im Verlauf. Hast du die Bohnen erst nach dem Bezug umgestellt, bietet dir die Seite eine Stunde lang an, ihn umzuhängen. Bohnen, Profil, Mühle und Mahlgrad eines Bezugs änderst du mit **Berichtigen**, bei gespeicherten mit **Bearbeiten**.
+Die Karte zeigt den letzten Bezug der gewählten Bohne und des gewählten Profils. Ist der neueste Bezug noch offen, siehst du ihn zuerst. Einen früheren Bezug öffnest du im Verlauf. Bohnen, Profil, Mühle und Mahlgrad eines Bezugs änderst du mit **Berichtigen**, bei gespeicherten mit **Bearbeiten**.
 
 **Wiederholen** stellt Bohnen, Profil, Mühle und Mahlgrad auf der Seite „Roxy“ wieder so ein wie damals und nennt dir das ganze Rezept: Mahlgrad, Siebgewicht, Temperatur und Menge. An der Mühle und in der Roxy-App stellst du es selbst ein.
 
@@ -106,13 +107,16 @@ Danach verbindet sich Home Assistant von selbst, sobald die Waage an ist. Auf de
 
 ### Seite und Karte
 
-Nach der Einrichtung steht **Roxy** in der Seitenleiste. Dort findest du:
+Nach der Einrichtung steht **Roxy** in der Seitenleiste. Unter **Bezug** siehst du die Livekurven und kannst anschließend den Kaffee bewerten. Unter **Bohnen** verwaltest du Profile, Mühlen und Mahlgrade. Der **Verlauf** zeigt für jede Tasse eine kleine Temperaturkurve und die mittlere Brühtemperatur der Hauptstufe. Tippe auf eine Zeile, um die Kurven zu öffnen oder den Kaffee nachträglich zu bewerten.
 
-- **Kurven** für Druck, Fluss, Gewicht und Brühtemperatur, live und im Verlauf. Die gestrichelte Linie im Temperaturdiagramm zeigt den Sollwert der jeweiligen Profilstufe. Bei älteren Bezügen ist nur der Sollwert der Hauptstufe bekannt. In Grau liegt der letzte gute Bezug mit derselben Bohne, demselben Profil und derselben Mühle darunter. Fahre mit Maus oder Finger darüber, um die Werte abzulesen.
-- **Bewertung und Rat**, auch nachträglich für frühere Bezüge.
-- **Bohnen, Profil, Mühle und Mahlgrad** mit einem Tipp gewechselt oder verstellt.
-- **Schalter „Roxy-App benutzen“:** An gibt Home Assistant Maschine und Waage für die Apps frei, aus verbindet es sich wieder. Er bleibt an, bis du ihn ausschaltest, auch nach einem Neustart. Solange er an ist, zeichnet Home Assistant keine Bezüge auf.
-- **Verlauf** aller gespeicherten Bezüge mit Bohnen, Mahlgrad, Siebgewicht und Bewertung von damals. Hast du vergessen, die Bohnen zu wechseln, öffnest du den Bezug dort und ordnest ihn mit **Berichtigen** der richtigen Sorte zu.
+Für laufende und frühere Bezüge stehen zwei Ansichten zur Wahl.
+
+- **Geteilt** zeigt oben die gemessene Brühtemperatur in Orange und das Gewicht in Blau, darunter Druck in Petrol und Fluss in Violett. Beide Diagramme teilen sich die Zeitachse. Fahre mit Maus oder Finger über eine Kurve oder nutze die Pfeiltasten, um alle vier Werte zum selben Zeitpunkt abzulesen.
+- **Gemeinsam** legt alle vier Kurven übereinander. Tippe auf eine Messgröße oder wähle sie unter **Skala links** aus, um ihre Skala anzuzeigen.
+
+Die gestrichelte orange Linie zeigt die Solltemperatur der jeweiligen Profilstufe, die gepunktete blaue Linie das Zielgewicht. Bei älteren Bezügen ist nur die Solltemperatur der Hauptstufe bekannt. Über **Vorlage** kannst du den letzten guten Bezug mit derselben Bohne, demselben Profil und derselben Mühle einblenden.
+
+Unter **Verbindungen** findest du die Waagendaten und den Schalter **Roxy-App benutzen**. Damit gibt Home Assistant Maschine und Waage für die Apps frei. Solange der Schalter an ist, zeichnet Home Assistant keine Bezüge auf. Schalte ihn wieder aus, damit sich Home Assistant erneut verbindet.
 
 Dasselbe gibt es als Karte für deine eigenen Dashboards: *Karte hinzufügen* und nach „Roxy Barista“ suchen, oder als YAML:
 
@@ -291,6 +295,7 @@ logger:
 ```bash
 ./scripts/setup-tests   # am besten in einer eigenen venv, Python 3.14
 pytest
+node --test tests/chart.test.mjs   # Kurvenskalen und Zeitachse der Karte
 ```
 
 Die Tests spielen einen aufgezeichneten Bezug (`tests/roxy_replay.txt`, 24,9 s / 28,7 g) durch Parser und Integration und prüfen Einrichtung, Live-Werte, Bezugsende, App-Freigabe, Wiederverbinden und Neuladen, dazu die Regeln des Barista, seine Sätze in Assist und die Schnittstelle der Karte. GitHub prüft jede Änderung mit dem neuesten und dem ältesten unterstützten Home Assistant, hassfest und HACS.

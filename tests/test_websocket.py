@@ -122,6 +122,8 @@ async def test_shot_appears(hass: HomeAssistant, roxy: SimpleNamespace, card: Ca
         "target": 36.0,
         "ratio": 1.94,
         "temp": 92.0,
+        "brew_temp": 91.5,
+        "temp_preview": [91.5] * 20,
         "pressure": 7.0,
         "flow": 1.6,
         "good_range": {"measure": "pressure", "from": 6.0, "to": 9.0},
@@ -456,6 +458,42 @@ async def test_one_tap_assignment_and_save_of_an_earlier_shot(
     assert card.state["barista"]["shots"] == state["shots"]
 
 
+async def test_undo_assignment_restores_original_and_preserves_next_selection(
+    hass: HomeAssistant, roxy: SimpleNamespace, card: Card, hass_storage: dict[str, Any]
+) -> None:
+    await card.change("beans/add", name="Brasil")
+    await card.change("profile/set", beans=1, profile=1, name="Espresso", dose_g=18)
+    await card.change("grind", value=11)
+    await card.change("profile/set", beans=1, name="Café Crème", dose_g=15)
+    await card.change("grind", value=16)
+    await _brew(hass, roxy, card, FITS)
+    await _brew(hass, roxy, card, REPLAY)
+    state = await card.change("shot/update", shot=2, saved=True, note="Frühstück")
+    original = state["shots"][0]
+    assert not original["confirmed"]
+    state = await card.change("shot/assign", shot=2, beans=1, profile=1)
+    assert state["undoable"] == 2 and state["grind"] == 11
+    state = await card.change("shot/undo", shot=2)
+    assert state["shots"][0] == original
+    assert state["undoable"] is None and state["grind"] == 16
+    assert not hass_storage[f"roxy.{roxy.entry.entry_id}"]["data"]["shots"][-1]["confirmed"]
+    await card.change("shot/assign", shot=2, beans=1, profile=2)
+    await card.change("beans/add", name="Kenia")
+    state = await card.change("shot/undo", shot=2)
+    assert state["shots"][0] == original
+    assert state["prepared"] and state["current"] == 2
+
+
+async def test_stale_undo_cannot_overwrite_edits(hass: HomeAssistant, roxy: SimpleNamespace, card: Card) -> None:
+    await _brew(hass, roxy, card, FITS)
+    await card.change("shot/assign", shot=1, beans=1, profile=1)
+    state = await card.change("shot/update", shot=1, saved=True, name="Favorit")
+    assert state["undoable"] is None
+    result = await card.call("shot/undo", shot=1, entry_id=roxy.entry.entry_id)
+    assert not result["success"]
+    assert roxy.entry.runtime_data.barista.shot(1).name == "Favorit"
+
+
 async def test_start_of_shot_fixes_the_selection_even_during_finalization(
     hass: HomeAssistant, roxy: SimpleNamespace, card: Card
 ) -> None:
@@ -526,6 +564,9 @@ async def test_temperature_and_changing_targets_live_and_in_history(
         assert len(curve[key]) == len(curve["time_s"])
     assert curve["temp"] == [91.5] * 10 + [94.5] * 16
     assert curve["temp_target"] == [92] * 10 + [95] * 16
+    preview = card.state["barista"]["shots"][0]["temp_preview"]
+    assert len(preview) == 20
+    assert (preview[0], preview[-1]) == (91.5, 94.5)
     # Bei früheren Aufzeichnungen gibt es nur den Sollwert der Hauptstufe.
     roxy.entry.runtime_data.barista.shot(1).curve.pop("temp_target")
     legacy = await card.call("shot", entry_id=roxy.entry.entry_id, shot=1, language="de")
